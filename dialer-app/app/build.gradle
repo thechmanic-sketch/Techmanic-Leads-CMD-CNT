@@ -10,7 +10,7 @@ android {
         applicationId 'za.co.techmanic.dialer'
         minSdk 26          // Galaxy A12 ships with Android 10 (API 29)
         targetSdk 34
-        versionCode (System.getenv('VERSION_CODE') ?: '1') as int
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
         versionName '1.0.' + (System.getenv('VERSION_CODE') ?: '1')
     }
 
