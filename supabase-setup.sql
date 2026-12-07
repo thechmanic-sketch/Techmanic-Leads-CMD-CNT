@@ -124,6 +124,18 @@ create policy "admins manage profiles" on public.profiles for all to authenticat
   using (public.is_admin()) with check (public.is_admin());
 -- (anyone_read_profiles stays: signed-in users can read profiles)
 
+-- ===================================================================
+-- PART 2b: call tracking for the Techmanic Dialer phone app
+-- ===================================================================
+-- The app records how long each call lasted (from the phone's call history)
+-- and whether it was answered. Leads can be flagged "do not call".
+alter table public.call_logs add column if not exists duration_seconds integer;
+alter table public.call_logs add column if not exists answered boolean;
+alter table public.call_logs add column if not exists phone text;
+alter table public.call_logs add column if not exists started_at timestamptz;
+alter table public.leads     add column if not exists do_not_call boolean not null default false;
+create index if not exists call_logs_logged_by_created_idx on public.call_logs (logged_by, created_at desc);
+
 -- 2d. Warn if there is no admin.
 do $$
 begin

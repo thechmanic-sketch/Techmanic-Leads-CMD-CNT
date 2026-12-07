@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<title>Techmanic Dialer</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- SIGN IN -->
+<section id="v-login" class="view">
+  <div class="login">
+    <div class="logo"><span class="dot"></span>Techmanic <b>Dialer</b></div>
+    <p class="muted">Sign in with your CRM account</p>
+    <label>Email<input id="l-email" type="email" autocomplete="username" inputmode="email"></label>
+    <label>Password<input id="l-pass" type="password" autocomplete="current-password"></label>
+    <button id="l-go" class="btn primary big">Sign in</button>
+    <div id="l-err" class="err"></div>
+  </div>
+</section>
+
+<!-- HOME -->
+<section id="v-home" class="view hidden">
+  <header class="top">
+    <div><div class="hello" id="h-hello">Hi</div><div class="muted small" id="h-date"></div></div>
+    <button id="h-menu" class="icon" aria-label="Menu">⋮</button>
+  </header>
+  <div id="menu" class="menu hidden">
+    <button id="m-refresh">↻ Refresh</button>
+    <button id="m-perms">🔐 Phone permissions</button>
+    <button id="m-target">🎯 Change daily target</button>
+    <button id="m-logout">⎋ Sign out</button>
+    <div class="muted small" id="m-ver"></div>
+  </div>
+
+  <div id="hours" class="banner warn hidden"></div>
+  <div id="perm-banner" class="banner warn hidden">The app needs Phone and Call log permission to dial and record call times. <button id="perm-fix" class="link">Allow</button></div>
+  <div id="sync-banner" class="banner hidden"></div>
+
+  <div class="card goal">
+    <div class="goal-top"><span>Today</span><b><span id="g-calls">0</span> / <span id="g-target">50</span> calls</b></div>
+    <div class="bar"><div id="g-bar"></div></div>
+    <div class="kpis">
+      <div><b id="g-answered">0</b><span>answered</span></div>
+      <div><b id="g-talk">0:00</b><span>talk time</span></div>
+      <div><b id="g-int">0</b><span>interested</span></div>
+      <div><b id="g-left">50</b><span>to go</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Who to call</h2>
+    <div class="chips" id="q-type">
+      <button data-q="new" class="chip on">New</button>
+      <button data-q="due" class="chip">Follow-ups due</button>
+      <button data-q="noanswer" class="chip">No answer before</button>
+      <button data-q="interested" class="chip">Interested</button>
+      <button data-q="all" class="chip">All open</button>
+    </div>
+    <label>Filter (area, industry or name)<input id="q-filter" placeholder="e.g. Durban, plumber"></label>
+    <div class="row">
+      <label class="check"><input id="q-hot" type="checkbox" checked> Hot leads first</label>
+      <label class="check"><input id="q-auto" type="checkbox" checked> Auto-dial next</label>
+    </div>
+    <button id="q-start" class="btn primary big">📞 Start calling</button>
+    <div id="q-count" class="muted small center"></div>
+  </div>
+</section>
+
+<!-- DIALING -->
+<section id="v-dial" class="view hidden">
+  <header class="top slim">
+    <button id="d-stop" class="icon" aria-label="Stop">✕</button>
+    <div class="center"><div class="small muted" id="d-pos"></div><div class="small"><b id="d-today">0</b> / <span id="d-target">50</span> today</div></div>
+    <button id="d-skip" class="icon" aria-label="Skip">⏭</button>
+  </header>
+
+  <div class="card lead">
+    <div class="lead-top">
+      <span id="d-score" class="pill"></span>
+      <span id="d-ws" class="pill ghost"></span>
+    </div>
+    <h1 id="d-name"></h1>
+    <div class="muted" id="d-meta"></div>
+    <div class="phone" id="d-phone"></div>
+    <div class="muted small" id="d-last"></div>
+    <details id="d-notes-wrap"><summary>Notes</summary><pre id="d-notes"></pre></details>
+    <details id="d-script-wrap"><summary>Opening line</summary><p id="d-script"></p></details>
+  </div>
+
+  <div id="d-idle" class="actions">
+    <button id="d-call" class="btn call">📞 Call</button>
+    <div class="row">
+      <button id="d-wa" class="btn">WhatsApp</button>
+      <button id="d-dnc" class="btn ghost">Do not call</button>
+    </div>
+  </div>
+
+  <div id="d-calling" class="actions hidden">
+    <div class="calling"><span class="pulse"></span> <span id="d-calling-text">Calling…</span></div>
+    <button id="d-ended" class="btn">Call ended — continue</button>
+  </div>
+
+  <div id="d-countdown" class="actions hidden">
+    <div class="calling">Next call in <b id="d-cd">5</b>…</div>
+    <div class="row">
+      <button id="d-cd-now" class="btn primary">Call now</button>
+      <button id="d-cd-pause" class="btn ghost">Pause</button>
+    </div>
+  </div>
+</section>
+
+<!-- OUTCOME -->
+<section id="v-outcome" class="view hidden">
+  <header class="top slim"><div class="center"><b id="o-name"></b><div class="small muted" id="o-dur"></div></div></header>
+  <div class="card">
+    <h2>How did it go?</h2>
+    <div class="grid" id="o-buttons">
+      <button data-o="Interested" class="o good">👍 Interested</button>
+      <button data-o="Call back" class="o">📅 Call back</button>
+      <button data-o="No answer" class="o">📵 No answer</button>
+      <button data-o="Voicemail" class="o">📼 Voicemail</button>
+      <button data-o="Not interested" class="o bad">👎 Not interested</button>
+      <button data-o="Wrong number" class="o bad">❌ Wrong number</button>
+      <button data-o="Do not call" class="o bad wide">🚫 Do not call again</button>
+    </div>
+    <label id="o-cb-wrap" class="hidden">Call back on<input id="o-cb" type="datetime-local"></label>
+    <label>Note (optional)<textarea id="o-note" rows="3" placeholder="What did they say?"></textarea></label>
+    <button id="o-save" class="btn primary big" disabled>Save &amp; next</button>
+    <div id="o-auto" class="muted small center"></div>
+  </div>
+</section>
+
+<!-- DONE -->
+<section id="v-done" class="view hidden">
+  <div class="card center done">
+    <div class="big-emoji">✅</div>
+    <h1>List finished</h1>
+    <p class="muted" id="done-text"></p>
+    <button id="done-home" class="btn primary big">Back to start</button>
+  </div>
+</section>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

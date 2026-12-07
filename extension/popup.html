@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Techmanic Lead Grabber</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span>Techmanic <b>Lead Grabber</b></div>
+  <div id="who" class="who"></div>
+</header>
+
+<section class="stats">
+  <div><b id="st-total">0</b><span>collected</span></div>
+  <div><b id="st-unsent">0</b><span>not sent</span></div>
+  <div><b id="st-checked">0</b><span>checked</span></div>
+  <div><b id="st-skipped">0</b><span>skipped</span></div>
+</section>
+
+<!-- FACEBOOK (only on facebook.com tabs) -->
+<section id="fb" class="card hidden">
+  <h2>Facebook page</h2>
+  <p class="hint">Open a business's Facebook <b>Page</b> (its About section shows the phone), then read it. Check the details and save.</p>
+  <button id="fb-read" class="btn">Read this page</button>
+  <div id="fb-form" class="hidden">
+    <label>Business name<input id="fb-name"></label>
+    <label>Phone<input id="fb-phone"></label>
+    <label>Category / industry<input id="fb-cat"></label>
+    <label>Area<input id="fb-area" placeholder="e.g. Durban"></label>
+    <label>Website (if any)<input id="fb-web"></label>
+    <button id="fb-save" class="btn primary">Save to list</button>
+  </div>
+  <div id="fb-msg" class="msg"></div>
+</section>
+
+<!-- MAPS BATCH -->
+<section id="maps" class="card">
+  <h2>Google Maps batch</h2>
+  <div class="row two">
+    <label>Industries<input id="gen-ind" placeholder="plumbers, electricians, salons"></label>
+    <label>Areas<input id="gen-area" placeholder="Durban, Pinetown, Umhlanga"></label>
+  </div>
+  <button id="gen" class="btn small">Build searches ↓</button>
+  <label>Searches (one per line — leave empty to use the Maps page that's open)
+    <textarea id="queue" rows="4" placeholder="plumbers in Durban&#10;electricians in Pinetown"></textarea>
+  </label>
+  <div class="row three">
+    <label>Max per search<input id="max" type="number" min="5" max="200" value="120"></label>
+    <label>Mode<select id="mode"><option value="fast">Fast (read list)</option><option value="deep">Deep (open each)</option></select></label>
+    <label>Speed<select id="speed"><option value="normal">Normal</option><option value="careful">Careful</option></select></label>
+  </div>
+  <label class="check" style="margin-top:4px"><input id="nows" type="checkbox" checked> Only businesses without a website</label>
+  <div class="row buttons">
+    <button id="start" class="btn primary">▶ Start batch</button>
+    <button id="pause" class="btn hidden">⏸ Pause</button>
+    <button id="resume" class="btn hidden">▶ Resume</button>
+    <button id="stop" class="btn ghost hidden">■ Stop</button>
+  </div>
+  <div id="job" class="msg"></div>
+  <div class="bar"><div id="bar"></div></div>
+  <div id="skips" class="tiny"></div>
+</section>
+
+<!-- COLLECTED -->
+<section class="card">
+  <h2>Collected leads</h2>
+  <div class="row buttons">
+    <button id="send" class="btn primary">⬆ Send to CRM</button>
+    <button id="csv" class="btn">CSV</button>
+    <button id="json" class="btn">Copy JSON</button>
+  </div>
+  <div id="send-msg" class="msg"></div>
+  <ul id="list" class="list"></ul>
+  <div class="row buttons">
+    <button id="clear-sent" class="btn ghost small">Remove sent</button>
+    <button id="clear-all" class="btn ghost small">Clear everything</button>
+  </div>
+</section>
+
+<!-- CRM SIGN-IN -->
+<section id="auth" class="card">
+  <h2>CRM account</h2>
+  <div id="signed-in" class="hidden"><span id="signed-email"></span> <button id="signout" class="btn ghost small">Sign out</button></div>
+  <div id="signin-form">
+    <label>Email<input id="email" type="email" autocomplete="username"></label>
+    <label>Password<input id="password" type="password" autocomplete="current-password"></label>
+    <button id="signin" class="btn">Sign in</button>
+    <div id="auth-msg" class="msg"></div>
+  </div>
+</section>
+
+<script src="shared.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

@@ -560,6 +560,7 @@ tbody tr:hover{background:var(--hover)}
         <div class="view-sub" id="leads-sub"></div>
       </div>
       <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost" id="import-btn">↑ Import</button>
         <button class="btn btn-ghost" id="export-csv-btn">↓ Export CSV</button>
         <button class="btn btn-primary" id="add-lead-btn">+ Add Lead</button>
       </div>
@@ -754,14 +755,15 @@ tbody tr:hover{background:var(--hover)}
 <div class="backdrop hidden" id="m-import">
   <div class="modal">
     <div class="modal-head">
-      <div class="modal-title">Import from Extension</div>
+      <div class="modal-title">Import Leads</div>
       <button class="close-btn" data-modal="m-import">✕</button>
     </div>
     <div class="modal-body">
       <p style="font-size:13.5px;color:var(--muted);margin-bottom:14px;line-height:1.6">
-        In the Chrome extension popup, click <strong style="color:var(--text)">Copy Leads JSON</strong>, then paste it below.
-        Existing leads won't be duplicated.
+        Paste from the Lead Grabber extension (<strong style="color:var(--text)">Copy JSON</strong>), or paste / choose a CSV file
+        with a header row (business_name, phone, industry, location, website…). Numbers already in the CRM are skipped.
       </p>
+      <input type="file" id="import-file" accept=".csv,.json,.txt" style="margin-bottom:10px;color:var(--muted)">
       <textarea class="import-area" id="import-json" placeholder='Paste JSON here — e.g. [{"business_name":"Test","phone":"..."}]'></textarea>
     </div>
     <div class="modal-foot">
@@ -1516,7 +1518,7 @@ async function openDetail(id){
   if(l.sample_url)bodyHtml+='<div class="ld-field" style="grid-column:1/-1"><div class="ld-key">Sample site</div><div class="ld-val"><a href="'+esc(l.sample_url)+'" target="_blank" rel="noopener" class="sample-link">↗ View demo site</a></div></div>';
   bodyHtml+='</div>';
   bodyHtml+='<div class="section-title">Notes</div><textarea id="detail-notes" style="width:100%;min-height:80px;background:var(--card);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:var(--r2);font-size:13.5px;outline:none;resize:vertical">'+esc(l.notes||'')+'</textarea><button class="btn btn-ghost btn-sm" id="save-notes-btn" style="margin-top:8px">Save notes</button>';
-  if(calls.length){bodyHtml+='<div class="section-title">Call history</div>'+calls.map(c=>'<div class="call-item"><div class="call-outcome">'+esc(c.outcome)+'</div><div class="call-meta">'+esc(c.logged_by||'')+' · '+fmtDate(c.created_at)+(c.notes?' — '+esc(c.notes):'')+'</div></div>').join('');}
+  if(calls.length){bodyHtml+='<div class="section-title">Call history</div>'+calls.map(c=>'<div class="call-item"><div class="call-outcome">'+esc(c.outcome)+(c.duration_seconds!=null?' <span style="color:var(--muted);font-weight:400">· '+(c.duration_seconds>0?Math.floor(c.duration_seconds/60)+':'+String(c.duration_seconds%60).padStart(2,'0'):'no answer')+'</span>':'')+'</div><div class="call-meta">'+esc(c.logged_by||'')+' · '+fmtDate(c.created_at)+(c.notes?' — '+esc(c.notes):'')+'</div></div>').join('');}
   bodyHtml+='<div class="section-title">Message history</div>'+(msgs.length?msgs.map(m=>'<div class="msg-item"><div class="msg-meta"><span>'+esc(m.template_name||'Custom')+'</span><span>'+fmtDate(m.created_at)+'</span></div><div class="msg-text">'+esc(m.message_text)+'</div></div>').join(''):'<div style="font-size:13px;color:var(--muted)">No messages yet.</div>');
   bodyHtml+='<div class="section-title">Activity timeline</div><div class="timeline">'+(acts.length?acts.map(a=>'<div class="tl-item"><div class="tl-dot"></div><div><div class="tl-text">'+esc(a.detail||a.type)+'</div><div class="tl-time">'+new Date(a.created_at).toLocaleString('en-ZA')+'</div></div></div>').join(''):'<div style="font-size:13px;color:var(--muted)">No activity yet.</div>')+'</div>';
   $('#detail-body').innerHTML=bodyHtml;
@@ -1666,6 +1668,62 @@ $$('.nav-btn[data-view]').forEach(btn=>{
 });
 
 $$('[data-modal]').forEach(b=>b.onclick=()=>hideModal(b.dataset.modal));
+
+/* IMPORT — JSON from the Lead Grabber extension, or CSV with a header row */
+function normPhoneZA(p){let d=String(p||'').replace(/[^\d+]/g,'');if(d.startsWith('+27'))d='0'+d.slice(3);else if(d.startsWith('0027'))d='0'+d.slice(4);else if(d.startsWith('27')&&d.length===11)d='0'+d.slice(2);return d.replace(/\D/g,'');}
+function parseCSV(text){
+  const rows=[];let row=[],cell='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++;}else q=false;}else cell+=c;}
+    else if(c==='"')q=true;else if(c===','){row.push(cell);cell='';}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell='';}
+    else cell+=c;}
+  if(cell||row.length){row.push(cell);rows.push(row);}
+  const head=(rows.shift()||[]).map(h=>h.trim().toLowerCase().replace(/\s+/g,'_'));
+  return rows.filter(r=>r.some(x=>x.trim())).map(r=>Object.fromEntries(head.map((h,i)=>[h,(r[i]||'').trim()])));
+}
+function toLeadRow(o){
+  const pick=(...k)=>{for(const x of k){if(o[x]!=null&&String(o[x]).trim()!=='')return String(o[x]).trim();}return null;};
+  const phone=normPhoneZA(pick('phone','phone_number','tel','number'));
+  const web=pick('website','url','site');
+  const ws=pick('website_status')||(!web?'No Website':(/facebook|instagram|wa\.me|linktr/i.test(web)?'Social Only':'Has Website'));
+  const okWs=['No Website','Social Only','Has Website','Broken'];
+  const okScore=['Hot','Warm','Cold'];const okSrc=['Google Maps','Facebook','Instagram','Manual'];
+  const score=pick('lead_score','score');const src=pick('source');
+  return {
+    business_name:pick('business_name','name','business','company'),
+    industry:pick('industry','category'),location:pick('location','area','city','address'),
+    phone:phone||null,whatsapp:normPhoneZA(pick('whatsapp'))||(/^0(6\d|7[1-9]|8[1-4])\d{7}$/.test(phone)?phone:null),
+    website:web,website_status:okWs.includes(ws)?ws:'No Website',
+    lead_score:okScore.includes(score)?score:'Warm',source:okSrc.includes(src)?src:'Manual',
+    status:'New',notes:pick('notes')
+  };
+}
+$('#import-btn').onclick=()=>{$('#import-json').value='';$('#import-file').value='';showModal('m-import');};
+$('#import-file').onchange=async e=>{const f=e.target.files[0];if(f)$('#import-json').value=await f.text();};
+$('#do-import').onclick=async()=>{
+  const raw=$('#import-json').value.trim();if(!raw){toast('Paste or choose something to import','err');return;}
+  let items;
+  try{items=/^[\[{]/.test(raw)?JSON.parse(raw):parseCSV(raw);}catch(e){toast('Could not read that: '+e.message,'err');return;}
+  if(!Array.isArray(items))items=[items];
+  const have=new Set();LEADS.forEach(l=>{const a=normPhoneZA(l.phone),b=normPhoneZA(l.whatsapp);if(a)have.add(a);if(b)have.add(b);});
+  const rows=[];let dupes=0,bad=0;
+  items.map(toLeadRow).forEach(r=>{
+    if(!r.business_name||!r.phone){bad++;return;}
+    if(have.has(r.phone)){dupes++;return;}
+    have.add(r.phone);rows.push(r);});
+  if(!rows.length){toast('Nothing new to import ('+dupes+' already in CRM, '+bad+' missing name/phone)','err');return;}
+  const btn=$('#do-import');btn.disabled=true;btn.textContent='Importing…';
+  let added=0,failed=0;
+  for(let i=0;i<rows.length;i+=50){
+    const n=Math.min(50,rows.length-i);
+    const {error}=await sb.from('leads').insert(rows.slice(i,i+50));
+    if(error){failed+=n;console.warn('import error',error);}else added+=n;
+  }
+  btn.disabled=false;btn.textContent='Import Leads';
+  hideModal('m-import');await loadLeads();
+  toast('Imported '+added+(dupes?' · '+dupes+' already in CRM':'')+(bad?' · '+bad+' skipped (no name/phone)':'')+(failed?' · '+failed+' failed':''),failed?'err':'ok');
+};
 $$('.backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.add('hidden');}));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$$('.backdrop').forEach(m=>m.classList.add('hidden'));});
 
