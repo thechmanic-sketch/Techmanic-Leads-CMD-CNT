@@ -1,6 +1,6 @@
 /* Background worker: knows tab ids, talks to Supabase (sign-in, sending leads).
    Sending runs here so it keeps going even if the popup is closed. */
-importScripts('shared.js');
+importScripts('shared.js', 'sitecheck.js');
 
 const SB_URL = 'https://ppzwjisjjgjyltfbclee.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBwendqaXNqamdqeWx0ZmJjbGVlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA3MjI3NjIsImV4cCI6MjA5NjI5ODc2Mn0.92Pp-i1-LksMKrE8U4LIONi6zcuTyAerprdTvP1q3j4';
@@ -99,6 +99,7 @@ async function sendToCrm() {
           fresh.forEach(l => { l.sent = true; l.crm = 'added'; });
           sent += fresh.length;
           // activity log, like leads added by hand
+          if (Array.isArray(made)) reviewEnqueue(made.filter(m => m.website).map(m => ({ id: m.id, name: m.business_name, website: m.website, lead_score: m.lead_score }))).catch(() => {});
           if (Array.isArray(made) && made.length) {
             await sb('/rest/v1/activities', {
               method: 'POST', headers: { Prefer: 'return=minimal' },
@@ -204,6 +205,88 @@ async function enrichSave(lead, place, match, reason) {
   return { ok: true };
 }
 
+/* ================= Review websites =================
+   Opens each lead's website (SiteCheck), scores it and saves the result on the lead:
+   site_score / site_verdict / site_review / site_checked_at, plus website_status and a
+   better lead_score (a broken or poor site = a hot lead for a web designer). */
+const RKEY = 'tm_review';
+let reviewing = false;
+async function rState() { return (await chrome.storage.local.get(RKEY))[RKEY] || {}; }
+async function rSet(p) { const s = Object.assign(await rState(), p, { updated: Date.now() }); await chrome.storage.local.set({ [RKEY]: s }); return s; }
+
+async function reviewLoad(opts) {
+  const s = await getSession();
+  if (!s) return { error: 'Sign in to the CRM first (bottom of this window).' };
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const r = await sb('/rest/v1/leads?select=id,business_name,website,lead_score,site_checked_at&website=not.is.null&order=created_at.asc', { headers: { Range: from + '-' + (from + 999) } });
+    if (!r.ok) return { error: 'Could not read CRM leads (' + r.status + ')' };
+    const part = await r.json();
+    rows.push(...part);
+    if (part.length < 1000) break;
+  }
+  const withSite = rows.filter(l => String(l.website || '').trim());
+  const todo = withSite.filter(l => opts && opts.all ? true : !l.site_checked_at);
+  return { total: withSite.length, queue: todo.map(l => ({ id: l.id, name: l.business_name, website: l.website, lead_score: l.lead_score })) };
+}
+
+const HOT_VERDICTS = ['Broken', 'Poor', 'Listing only', 'Social only'];
+async function reviewSave(item, r) {
+  const s = await getSession();
+  const actor = (s && s.user && s.user.email || 'extension').split('@')[0];
+  const patch = { site_score: r.score, site_verdict: r.verdict, site_review: r, site_checked_at: new Date().toISOString() };
+  patch.website_status = r.verdict === 'Broken' ? 'Broken' : r.verdict === 'Social only' ? 'Social Only' : r.verdict === 'Listing only' ? 'No Website' : 'Has Website';
+  const score = HOT_VERDICTS.includes(r.verdict) ? 'Hot' : r.verdict === 'Needs work' ? 'Warm' : 'Cold';
+  if (item.lead_score !== 'Hot' || score === 'Hot') patch.lead_score = score; // never cool down a lead someone marked Hot
+  const u = await sb('/rest/v1/leads?id=eq.' + item.id, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) });
+  if (!u.ok) return false;
+  await sb('/rest/v1/activities', { method: 'POST', headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ lead_id: item.id, type: 'action', detail: actor + ': ' + SiteCheck.summaryLine(r) }) }).catch(() => {});
+  return true;
+}
+
+async function runReview() {
+  if (reviewing) return;
+  reviewing = true;
+  try {
+    while (true) {
+      const st = await rState();
+      if (!st.running) return;
+      const q = st.queue || [];
+      let idx = st.idx || 0;
+      if (idx >= q.length) { await rSet({ running: false, finished: Date.now(), message: 'Finished ✓ — see the results in the CRM (Website review filter)' }); return; }
+      const chunk = q.slice(idx, idx + 3); // three sites at a time
+      await rSet({ message: 'Checking ' + chunk.map(c => c.name).join(', ') });
+      const results = await Promise.all(chunk.map(c => SiteCheck.check(c.website).catch(e => null)));
+      const counts = Object.assign({}, (await rState()).counts);
+      let last = '';
+      for (let i = 0; i < chunk.length; i++) {
+        const r = results[i];
+        if (!r) { counts.failed = (counts.failed || 0) + 1; continue; }
+        const ok = await reviewSave(chunk[i], r);
+        if (!ok) { counts.failed = (counts.failed || 0) + 1; continue; }
+        counts[r.verdict] = (counts[r.verdict] || 0) + 1;
+        last = chunk[i].name + ': ' + (r.score != null ? r.score + '/100 ' : '') + r.verdict;
+      }
+      const now = await rState();
+      await rSet({ idx: idx + chunk.length, counts, last: last || now.last, message: now.running ? 'Working…' : now.message });
+    }
+  } catch (e) {
+    await rSet({ running: false, paused: true, message: 'Stopped by an error: ' + e.message + ' — press Resume.' });
+  } finally { reviewing = false; }
+}
+
+/* New leads from the scraper that have a website join the review queue (if switched on). */
+async function reviewEnqueue(items) {
+  const auto = (await chrome.storage.local.get('tm_auto_review')).tm_auto_review;
+  if (auto === false || !items.length) return;
+  const st = await rState();
+  const busy = st.running || st.paused;
+  const queue = busy ? (st.queue || []).concat(items) : items;
+  await rSet(busy ? { queue } : { running: true, paused: false, finished: null, queue, idx: 0, counts: {}, last: '', message: 'Reviewing websites of new leads…' });
+  if (!st.paused) runReview();
+}
+
 /* ================= Watchdog =================
    Once a minute: if the batch is running but its page has gone quiet for 5 minutes
    (stuck, crashed, tab closed, browser restarted) it opens the current search again.
@@ -225,6 +308,8 @@ async function openSearch(st, note) {
   await chrome.tabs.update(tab.id, { url });
 }
 async function watchdog() {
+  const rv = await rState();
+  if (rv.running && !reviewing) runReview();
   const st = await batchState();
   if (!st) return;
   const now = Date.now();
@@ -252,6 +337,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'send': sendToCrm(); return { ok: true };
       case 'enrichLoad': return enrichLoad(msg);
       case 'enrichSave': return enrichSave(msg.lead, msg.place, msg.match, msg.reason);
+      case 'reviewLoad': return reviewLoad(msg);
+      case 'reviewKick': runReview(); return { ok: true };
       default: return null;
     }
   })().then(reply, e => reply({ error: e.message }));

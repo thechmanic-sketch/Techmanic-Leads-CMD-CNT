@@ -371,6 +371,38 @@ $('#en-resume').onclick = async () => {
   renderEnrich();
 };
 
+/* ---------- review websites ---------- */
+async function rvState() { return (await S.get('tm_review')).tm_review || {}; }
+async function rvSet(p) { const s = Object.assign(await rvState(), p, { updated: Date.now() }); await S.set({ tm_review: s }); return s; }
+async function renderReview() {
+  const r = await rvState();
+  const n = (r.queue || []).length, i = Math.min(r.idx || 0, n), c = r.counts || {};
+  let line = r.message || 'Ready.';
+  if ((r.running || r.paused) && n) line = 'Site ' + Math.min(i + 1, n) + ' of ' + n + ' · ' + line;
+  msg($('#rv-job'), line, r.paused ? 'err' : (r.finished && !r.running ? 'ok' : ''));
+  $('#rv-bar').style.width = n ? Math.round(100 * i / n) + '%' : '0';
+  const parts = ['Good', 'Needs work', 'Poor', 'Broken', 'Listing only', 'Social only', 'failed'].filter(k => c[k]).map(k => k + ' ' + c[k]);
+  $('#rv-counts').textContent = parts.length ? parts.join(' · ') + (r.last ? ' · last: ' + r.last : '') : '';
+  $('#rv-start').classList.toggle('hidden', !!r.running || !!r.paused);
+  $('#rv-pause').classList.toggle('hidden', !r.running);
+  $('#rv-resume').classList.toggle('hidden', !r.paused);
+  $('#rv-stop').classList.toggle('hidden', !r.running && !r.paused);
+}
+$('#rv-start').onclick = async () => {
+  msg($('#rv-job'), 'Reading your CRM leads…');
+  const r = await chrome.runtime.sendMessage({ cmd: 'reviewLoad', all: $('#rv-which').value === 'all' });
+  if (!r || r.error) return msg($('#rv-job'), (r && r.error) || 'Could not read the CRM', 'err');
+  const queue = r.queue.slice(0, parseInt($('#rv-max').value, 10));
+  if (!queue.length) return msg($('#rv-job'), 'All ' + r.total + ' websites in the CRM are already reviewed ✓ (choose "All again" to redo them)', 'ok');
+  await rvSet({ running: true, paused: false, finished: null, queue, idx: 0, counts: {}, last: '', message: 'Starting: ' + queue.length + ' of ' + r.total + ' websites' });
+  await chrome.runtime.sendMessage({ cmd: 'reviewKick' });
+  renderReview();
+};
+$('#rv-pause').onclick = async () => { await rvSet({ running: false, paused: true, message: 'Paused' }); renderReview(); };
+$('#rv-stop').onclick = async () => { await rvSet({ running: false, paused: false, message: 'Stopped' }); renderReview(); };
+$('#rv-resume').onclick = async () => { await rvSet({ running: true, paused: false, message: 'Resuming…' }); await chrome.runtime.sendMessage({ cmd: 'reviewKick' }); renderReview(); };
+$('#rv-auto').onchange = () => S.set({ tm_auto_review: $('#rv-auto').checked });
+
 /* ---------- start-up ---------- */
 (async () => {
   const saved = (await S.get('tm_settings')).tm_settings;
@@ -384,8 +416,10 @@ $('#en-resume').onclick = async () => {
   renderPlaces();
   const tab = await activeTab();
   if (tab && isFb(tab.url)) $('#fb').classList.remove('hidden');
+  $('#rv-auto').checked = (await S.get('tm_auto_review')).tm_auto_review !== false;
   render();
   renderEnrich();
+  renderReview();
   renderAuth();
 })();
-chrome.storage.onChanged.addListener(() => { render(); renderEnrich(); });
+chrome.storage.onChanged.addListener(() => { render(); renderEnrich(); renderReview(); });

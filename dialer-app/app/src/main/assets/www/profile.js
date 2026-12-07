@@ -84,7 +84,15 @@ function talkingPoints(l, info, hist) {
   const pts = [];
   const ws = (l.website_status || '').toLowerCase();
   const name = l.business_name || 'them';
-  if (!ws || /no website|none/.test(ws)) pts.push('No website: anyone who Googles "' + name + '" only finds the map pin. Competitors with a site get the click.');
+  const rv = l.site_review || null, sv = l.site_verdict || '';
+  if (rv && /^(Broken|Poor|Needs work)$/.test(sv)) {
+    // From the website review: concrete problems to mention
+    const top = (rv.issues || []).slice(0, 3);
+    if (sv === 'Broken') pts.push('🌐 Their website is broken: ' + (top[0] || 'it does not open') + '. Customers who search for them hit a dead end. Easy opener: "Did you know your website isn’t working?"');
+    else pts.push('🌐 Their website scores ' + l.site_score + '/100 (' + sv + '). Mention: ' + top.join('; ') + '.');
+  } else if (rv && sv === 'Listing only') pts.push('🌐 No website of their own, only a listing (' + ((rv.issues || [])[0] || '').replace(/^Only a listing on /, '').replace(/ —.*$/, '') + '). They rent space on someone else’s site; a site of their own ranks for their name.');
+  else if (rv && sv === 'Good') pts.push('🌐 Their website is decent (' + l.site_score + '/100). Don’t pitch a rebuild; ask what else they need: more Google visibility, WhatsApp leads, bookings.');
+  else if (!ws || /no website|none/.test(ws)) pts.push('No website: anyone who Googles "' + name + '" only finds the map pin. Competitors with a site get the click.');
   else if (/facebook|social|instagram/.test(ws)) pts.push('Only on social media: they don\'t own that page, and it ranks poorly on Google. A site works for them 24/7.');
   else pts.push('They have a website' + (l.website ? ' (' + l.website + ')' : '') + '. Ask if it brings in enquiries, and offer a free speed/mobile check.');
 
@@ -150,6 +158,7 @@ function renderProfile(l) {
   if (info.address) facts.push('📍 ' + info.address);
   const age = daysAgo(l.created_at);
   facts.push('🗂 ' + (l.source || 'Lead') + (age != null ? ' · added ' + (age === 0 ? 'today' : age + ' day' + (age === 1 ? '' : 's') + ' ago') : '') + ' · ' + (l.status || 'New'));
+  if (l.site_verdict) facts.push('🌐 Website: ' + (l.site_score != null ? l.site_score + '/100 · ' : '') + l.site_verdict);
   if (l.follow_up_date) facts.push('⏰ Follow-up was due ' + fmtWhen(l.follow_up_date));
   if (l.assigned_to) facts.push('👤 Assigned to ' + l.assigned_to);
   $('#p-facts').innerHTML = facts.map(f => '<div>' + esc(f) + '</div>').join('');

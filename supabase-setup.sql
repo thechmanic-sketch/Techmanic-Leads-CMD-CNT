@@ -165,3 +165,11 @@ from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relkind = 'r'
 order by 1;
+
+-- Website review results (filled by the Lead Grabber's "Review websites")
+alter table public.leads
+  add column if not exists site_score smallint,
+  add column if not exists site_verdict text,
+  add column if not exists site_review jsonb,
+  add column if not exists site_checked_at timestamptz;
+create index if not exists leads_site_verdict_idx on public.leads (site_verdict);

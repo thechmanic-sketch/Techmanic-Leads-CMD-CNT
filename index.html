@@ -140,6 +140,15 @@ tbody tr:hover{background:var(--hover)}
 .ws-social{color:var(--warm)}
 .ws-has{color:var(--muted)}
 .ws-broken{color:var(--hot)}
+.site-badge{display:inline-block;margin-top:3px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;border:1px solid currentColor;white-space:nowrap}
+.sv-good{color:#39d98a}.sv-work{color:#ffbe0b}.sv-poor{color:#ff8a5c}.sv-broken{color:#ff5c7a}.sv-none{color:#9aa7c7}
+.rv-box{background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:12px 14px}
+.rv-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rv-score{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;border:3px solid currentColor}
+.rv-meta{font-size:12px;color:var(--muted)}
+.rv-list{margin:10px 0 0;padding-left:18px;font-size:13px;line-height:1.55}
+.rv-list.bad li::marker{color:#ff5c7a}.rv-list.ok li::marker{color:#39d98a}
+.rv-links{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:12.5px}.rv-links a{color:var(--accent);text-decoration:none}
 
 /* ---- Dashboard follow-up ---- */
 .fu-list{display:flex;flex-direction:column}
@@ -586,6 +595,10 @@ tbody tr:hover{background:var(--hover)}
       <select class="filter-select" id="f-ws">
         <option value="">All websites</option>
         <option>No Website</option><option>Social Only</option><option>Has Website</option><option>Broken</option>
+      </select>
+      <select class="filter-select" id="f-site" title="Website review result">
+        <option value="">All site reviews</option><option>Broken</option><option>Poor</option><option>Needs work</option><option>Good</option>
+        <option>Listing only</option><option>Social only</option><option value="__none">Not reviewed yet</option>
       </select>
       <select class="filter-select" id="f-score">
         <option value="">All scores</option><option>Hot</option><option>Warm</option><option>Cold</option>
@@ -1233,6 +1246,24 @@ const TEMPLATES={
 };
 function fillTpl(tpl,lead){return (tpl||'').replaceAll('{business_name}',lead.business_name||'your business').replaceAll('{industry}',(lead.industry||'small').toLowerCase()).replaceAll('{location}',lead.location||'your area');}
 const scoreClass=s=>({Hot:'hot',Warm:'warm',Cold:'cold'}[s]||'warm');
+/* Website review (filled by the Lead Grabber) */
+const svClass=v=>({'Good':'sv-good','Needs work':'sv-work','Poor':'sv-poor','Broken':'sv-broken'}[v]||'sv-none');
+function siteBadge(l){if(!l.site_verdict)return '';const r=l.site_review||{};return '<br><span class="site-badge '+svClass(l.site_verdict)+'" title="'+esc((r.issues||[]).join(' · '))+'">'+(l.site_score!=null?l.site_score+' · ':'')+esc(l.site_verdict)+'</span>';}
+function siteReviewHtml(l){
+  if(!l.website&&!l.site_verdict)return '';
+  const r=l.site_review||null;
+  let h='<div class="section-title">Website review</div>';
+  if(!r)return h+'<div class="rv-box rv-meta">Not reviewed yet — in the Lead Grabber extension press <b>Review websites</b>.</div>';
+  const cls=svClass(l.site_verdict);
+  h+='<div class="rv-box"><div class="rv-head">'+(l.site_score!=null?'<div class="rv-score '+cls+'">'+l.site_score+'</div>':'')+
+    '<div><div class="'+cls+'" style="font-weight:700;font-size:15px">'+esc(l.site_verdict)+'</div><div class="rv-meta">'+
+    [r.platform,r.ms?('loaded in '+(r.ms/1000).toFixed(1)+'s'):'',r.copyright_year?('© '+r.copyright_year):'',l.site_checked_at?('checked '+fmtDate(l.site_checked_at)):''].filter(Boolean).map(esc).join(' · ')+'</div></div></div>';
+  if((r.issues||[]).length)h+='<div class="rv-meta" style="margin-top:10px">What to mention on the call</div><ul class="rv-list bad">'+r.issues.map(i=>'<li>'+esc(i)+'</li>').join('')+'</ul>';
+  if((r.good||[]).length)h+='<ul class="rv-list ok">'+r.good.map(i=>'<li>'+esc(i)+'</li>').join('')+'</ul>';
+  const u=r.final_url||l.website;
+  if(u&&l.site_verdict!=='Listing only'&&l.site_verdict!=='Social only')h+='<div class="rv-links"><a href="'+esc(u)+'" target="_blank" rel="noopener">↗ Open site</a><a href="https://pagespeed.web.dev/analysis?url='+encodeURIComponent(u)+'" target="_blank" rel="noopener">⚡ Google speed test</a></div>';
+  return h+'</div>';
+}
 const wsClass=s=>({'No Website':'ws-none','Social Only':'ws-social','Has Website':'ws-has','Broken':'ws-broken'}[s]||'');
 function waNum(l){let n=(l.whatsapp||l.phone||'').replace(/[^\d]/g,'');if(!n)return null;if(n.startsWith('0'))n='27'+n.slice(1);return n;}
 
@@ -1491,7 +1522,7 @@ function refreshFilters(){
 
 function getFiltered(){
   const q=($('#search')?.value||'').toLowerCase();
-  const fi=$('#f-industry')?.value,fc=$('#f-city')?.value,fs=$('#f-status')?.value,fw=$('#f-ws')?.value,fsc=$('#f-score')?.value;
+  const fi=$('#f-industry')?.value,fc=$('#f-city')?.value,fs=$('#f-status')?.value,fw=$('#f-ws')?.value,fsc=$('#f-score')?.value,fsv=$('#f-site')?.value;
   return LEADS.filter(l=>{
     if(q){const h=(l.business_name+' '+(l.phone||'')+' '+(l.location||'')+' '+(l.industry||'')).toLowerCase();if(!h.includes(q))return false;}
     if(fi&&l.industry!==fi)return false;
@@ -1499,6 +1530,8 @@ function getFiltered(){
     if(fs&&l.status!==fs)return false;
     if(fw&&l.website_status!==fw)return false;
     if(fsc&&l.lead_score!==fsc)return false;
+    if(fsv==='__none'){if(!l.website||l.site_checked_at)return false;}
+    else if(fsv&&l.site_verdict!==fsv)return false;
     return true;
   });
 }
@@ -1512,7 +1545,7 @@ function renderTable(){
     '<td><div class="biz-name">'+esc(l.business_name)+'</div><div class="biz-loc">'+esc(l.location||'—')+'</div></td>'+
     '<td>'+esc(l.industry||'—')+'</td>'+
     '<td style="font-family:monospace;font-size:12.5px">'+esc(l.phone||l.whatsapp||'—')+'</td>'+
-    '<td><span class="ws-badge '+wsClass(l.website_status)+'">'+esc(l.website_status)+'</span>'+(l.website?'<br><a href="'+esc(l.website)+'" target="_blank" rel="noopener" style="font-size:11px;color:var(--accent);text-decoration:none">↗ visit</a>':'')+'</td>'+
+    '<td><span class="ws-badge '+wsClass(l.website_status)+'">'+esc(l.website_status)+'</span>'+siteBadge(l)+(l.website?'<br><a href="'+esc(l.website)+'" target="_blank" rel="noopener" style="font-size:11px;color:var(--accent);text-decoration:none">↗ visit</a>':'')+'</td>'+
     '<td><span class="pill '+scoreClass(l.lead_score)+'">'+esc(l.lead_score)+'</span></td>'+
     '<td><select class="status-sel" data-id="'+l.id+'">'+STATUSES.map(s=>'<option'+(s===l.status?' selected':'')+'>'+s+'</option>').join('')+'</select></td>'+
     '<td><div class="actions" style="justify-content:flex-end">'+
@@ -1649,6 +1682,7 @@ async function openDetail(id){
   if(l.website)bodyHtml+='<div class="ld-field" style="grid-column:1/-1"><div class="ld-key">Website</div><div class="ld-val"><a href="'+esc(l.website)+'" target="_blank" rel="noopener" style="color:var(--accent)">'+esc(l.website)+'</a></div></div>';
   if(l.sample_url)bodyHtml+='<div class="ld-field" style="grid-column:1/-1"><div class="ld-key">Sample site</div><div class="ld-val"><a href="'+esc(l.sample_url)+'" target="_blank" rel="noopener" class="sample-link">↗ View demo site</a></div></div>';
   bodyHtml+='</div>';
+  bodyHtml+=siteReviewHtml(l);
   bodyHtml+='<div class="section-title">Notes</div><textarea id="detail-notes" style="width:100%;min-height:80px;background:var(--card);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:var(--r2);font-size:13.5px;outline:none;resize:vertical">'+esc(l.notes||'')+'</textarea><button class="btn btn-ghost btn-sm" id="save-notes-btn" style="margin-top:8px">Save notes</button>';
   if(calls.length){bodyHtml+='<div class="section-title">Call history</div>'+calls.map(c=>'<div class="call-item"><div class="call-outcome">'+esc(c.outcome)+(c.duration_seconds!=null?' <span style="color:var(--muted);font-weight:400">· '+(c.duration_seconds>0?Math.floor(c.duration_seconds/60)+':'+String(c.duration_seconds%60).padStart(2,'0'):'no answer')+'</span>':'')+'</div><div class="call-meta">'+esc(c.logged_by||'')+' · '+fmtDate(c.created_at)+(c.notes?' — '+esc(c.notes):'')+'</div></div>').join('');}
   bodyHtml+='<div class="section-title">Message history</div>'+(msgs.length?msgs.map(m=>'<div class="msg-item"><div class="msg-meta"><span>'+esc(m.template_name||'Custom')+'</span><span>'+fmtDate(m.created_at)+'</span></div><div class="msg-text">'+esc(m.message_text)+'</div></div>').join(''):'<div style="font-size:13px;color:var(--muted)">No messages yet.</div>');
@@ -1797,7 +1831,7 @@ $$('.nav-btn[data-view]').forEach(btn=>{
   };
 });
 
-['#search','#f-industry','#f-city','#f-status','#f-ws','#f-score'].forEach(s=>{
+['#search','#f-industry','#f-city','#f-status','#f-ws','#f-score','#f-site'].forEach(s=>{
   const el=$(s);if(el)el.addEventListener(s==='#search'?'input':'change',renderTable);
 });
 

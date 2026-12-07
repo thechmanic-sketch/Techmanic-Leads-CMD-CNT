@@ -97,6 +97,26 @@
   <div id="en-counts" class="tiny"></div>
 </section>
 
+<!-- REVIEW WEBSITES -->
+<section id="review" class="card">
+  <h2>Review websites</h2>
+  <p class="hint">Opens the website of each CRM lead and scores it out of 100: does it open, SSL, works on phones, speed, looks outdated, call / WhatsApp buttons. Poor or broken sites become <b>Hot</b> leads. Runs in the background — no Maps tab needed.</p>
+  <div class="row two">
+    <label>Which<select id="rv-which"><option value="new">Not reviewed yet</option><option value="all">All again</option></select></label>
+    <label>How many<select id="rv-max"><option value="10">Test: 10</option><option value="100">100</option><option value="100000" selected>All</option></select></label>
+  </div>
+  <label class="check"><input id="rv-auto" type="checkbox" checked> Also review websites of new leads from the scraper automatically</label>
+  <div class="row buttons">
+    <button id="rv-start" class="btn primary">🌐 Review websites</button>
+    <button id="rv-pause" class="btn hidden">⏸ Pause</button>
+    <button id="rv-resume" class="btn hidden">▶ Resume</button>
+    <button id="rv-stop" class="btn ghost hidden">■ Stop</button>
+  </div>
+  <div id="rv-job" class="msg"></div>
+  <div class="bar"><div id="rv-bar"></div></div>
+  <div id="rv-counts" class="tiny"></div>
+</section>
+
 <!-- COLLECTED -->
 <section class="card">
   <h2>Collected leads</h2>

@@ -1,5 +1,5 @@
 {
-  "web": 6,
+  "web": 7,
   "minNative": 1,
   "files": [
     "index.html",
@@ -9,5 +9,5 @@
     "profile.js",
     "whatsapp.js"
   ],
-  "notes": "Fix: X / back / Do Not Call / settings pop-ups now work in the app"
+  "notes": "Website review score and problems in the call profile"
 }
