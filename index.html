@@ -91,6 +91,14 @@ select,input,textarea{font-family:'DM Sans',sans-serif}
 .metric-bar.blue{background:var(--cold)}
 .metric-bar.grey{background:var(--muted2)}
 .metric-val{font-family:'JetBrains Mono';font-weight:700;font-size:28px;margin:6px 0 4px}
+.calls-filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.calls-filters select{background:var(--card);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:var(--r2);font-size:13px}
+.calls-grid{display:grid;grid-template-columns:2fr 1fr;gap:18px}
+@media(max-width:900px){.calls-grid{grid-template-columns:1fr}}
+.oc-row{display:grid;grid-template-columns:110px 1fr 40px;gap:10px;align-items:center;padding:7px 18px;font-size:13px}
+.oc-bar{height:8px;border-radius:4px;background:var(--card);overflow:hidden}.oc-bar>span{display:block;height:100%;background:var(--accent)}
+.tgt{height:6px;border-radius:3px;background:var(--card);overflow:hidden;min-width:80px}.tgt>span{display:block;height:100%;background:var(--accent)}
+#calls-tbody tr{cursor:pointer}
 .metric-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
 
 /* Panel / cards */
@@ -518,6 +526,7 @@ tbody tr:hover{background:var(--hover)}
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
     Leads
   </button>
+  <button class="nav-btn" data-view="calls">📞 Calls</button>
   <button class="nav-btn admin-only" data-view="team">📊 Team Stats</button>
   <button class="nav-btn" data-view="services">💼 Services</button>
   <button class="nav-btn" data-view="invoices">🧾 Invoices</button>
@@ -600,6 +609,46 @@ tbody tr:hover{background:var(--hover)}
         </table>
       </div>
       <div class="empty-state hidden" id="leads-empty">No leads match your filters.</div>
+    </div>
+  </div>
+
+  <!-- CALLS (from the dialer app and CRM call logs) -->
+  <div id="view-calls" class="view hidden">
+    <div class="view-header">
+      <div><div class="view-title">Calls</div><div class="view-sub" id="calls-sub">Every call logged from the phone app and the CRM</div></div>
+      <div class="calls-filters">
+        <select id="calls-range">
+          <option value="today">Today</option>
+          <option value="yesterday">Yesterday</option>
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+          <option value="all">All time</option>
+        </select>
+        <select id="calls-agent"><option value="">Everyone</option></select>
+        <button class="btn btn-ghost btn-sm" id="calls-csv">⬇ CSV</button>
+      </div>
+    </div>
+    <div class="metrics" id="calls-metrics"></div>
+    <div class="calls-grid">
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Per caller</div><span id="calls-target-note" style="font-size:12px;color:var(--muted)"></span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Caller</th><th>Calls</th><th>Answered</th><th>Talk time</th><th>Avg call</th><th>Interested</th><th>Call backs</th><th>Target</th></tr></thead>
+          <tbody id="calls-agents"></tbody>
+        </table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Outcomes</div></div>
+        <div id="calls-outcomes" style="padding:8px 0 12px"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Leads called</div><span id="calls-count" style="font-size:12px;color:var(--muted)"></span></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>When</th><th>Business</th><th>Category</th><th>Area</th><th>Caller</th><th>Outcome</th><th>Duration</th><th>Status now</th><th>Note</th></tr></thead>
+        <tbody id="calls-tbody"></tbody>
+      </table></div>
+      <div class="empty-state hidden" id="calls-empty">No calls in this period yet.</div>
     </div>
   </div>
 
@@ -1135,7 +1184,16 @@ function createSupabaseClient(url, key) {
     return { error: null };
   }
 
-  return { auth, from: _from };
+  /* GET /rest/v1/<path> with any PostgREST filters. Returns {data, error}. */
+  async function rest(path) {
+    try {
+      const r = await _fetch(url + '/rest/v1/' + path);
+      const body = await r.json().catch(() => null);
+      return r.ok ? { data: body, error: null } : { data: null, error: body || { message: 'HTTP ' + r.status } };
+    } catch (e) { return { data: null, error: { message: e.message } }; }
+  }
+
+  return { auth, from: _from, rest };
 }
 
 </script>
@@ -1393,6 +1451,7 @@ async function pollChanges(){
       if(isViewOpen('team'))renderTeamDashboard();
     }
     await refreshDocs();
+    if(isViewOpen('calls'))renderCalls(true);
   }catch(e){setSyncDot(false);}
   finally{POLL_BUSY=false;}
 }
@@ -1489,6 +1548,78 @@ function renderTeamDashboard(){
   LEADS.forEach(l=>{const key=l.assigned_to||'Unassigned';if(!stats[key])stats[key]={added:0,contacted:0,won:0,replied:0};stats[key].added++;if(['Contacted','Replied','Interested','Proposal Sent'].includes(l.status))stats[key].contacted++;if(l.status==='Won')stats[key].won++;if(l.status==='Replied')stats[key].replied++;});
   grid.innerHTML=Object.entries(stats).map(([name,s])=>'<div class="team-card"><div class="team-name">'+esc(name)+'</div><div class="team-stat"><span>Assigned</span><span class="team-num">'+s.added+'</span></div><div class="team-stat"><span>Contacted</span><span class="team-num">'+s.contacted+'</span></div><div class="team-stat"><span>Replied</span><span class="team-num">'+s.replied+'</span></div><div class="team-stat" style="color:var(--accent)"><span>Won</span><span class="team-num">'+s.won+'</span></div></div>').join('');
 }
+
+/* CALLS REPORT: everything the phone dialer (and the CRM call button) logs in call_logs */
+const CALL_TARGET=50;
+let CALLS=[],CALLS_KEY='';
+function callsRange(){
+  const v=$('#calls-range').value,start=new Date();start.setHours(0,0,0,0);
+  if(v==='today')return{from:start,to:null,days:1};
+  if(v==='yesterday'){const y=new Date(start);y.setDate(y.getDate()-1);return{from:y,to:start,days:1};}
+  if(v==='all')return{from:null,to:null,days:null};
+  const f=new Date(start);f.setDate(f.getDate()-(parseInt(v,10)-1));return{from:f,to:null,days:parseInt(v,10)};
+}
+const fmtSecs=s=>{s=Math.round(s||0);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?h+'h '+String(m).padStart(2,'0')+'m':m+':'+String(x).padStart(2,'0');};
+const callAnswered=c=>c.answered===true||(c.duration_seconds||0)>0||(c.answered==null&&c.duration_seconds==null&&!/no answer|voicemail|wrong number/i.test(c.outcome||''));
+async function renderCalls(quiet){
+  const r=callsRange();
+  let q='call_logs?select=*&order=created_at.desc&limit=5000';
+  if(r.from)q+='&created_at=gte.'+encodeURIComponent(r.from.toISOString());
+  if(r.to)q+='&created_at=lt.'+encodeURIComponent(r.to.toISOString());
+  if(!quiet)$('#calls-sub').textContent='Loading…';
+  const {data,error}=await sb.rest(q);
+  if(error){$('#calls-sub').textContent='Could not load calls: '+(error.message||'error');return;}
+  const key=q+JSON.stringify(data);
+  if(quiet&&key===CALLS_KEY)return;
+  CALLS_KEY=key;CALLS=data||[];
+  /* caller filter */
+  const agents=[...new Set(CALLS.map(c=>c.logged_by||'unknown'))].sort();
+  const sel=$('#calls-agent'),cur=sel.value;
+  sel.innerHTML='<option value="">Everyone</option>'+agents.map(a=>'<option'+(a===cur?' selected':'')+'>'+esc(a)+'</option>').join('');
+  const rows=cur?CALLS.filter(c=>(c.logged_by||'unknown')===cur):CALLS;
+  const lead=id=>LEADS.find(l=>l.id===id)||{};
+  /* totals */
+  const ans=rows.filter(callAnswered),talk=rows.reduce((a,c)=>a+(c.duration_seconds||0),0);
+  const timed=rows.filter(c=>(c.duration_seconds||0)>0);
+  const count=re=>rows.filter(c=>re.test(c.outcome||'')).length;
+  const m=[
+    {label:'Calls',val:rows.length,bar:'green'},
+    {label:'Answered',val:ans.length+(rows.length?' <span style="font-size:14px;color:var(--muted)">'+Math.round(ans.length*100/rows.length)+'%</span>':''),bar:'blue'},
+    {label:'Talk time',val:fmtSecs(talk),bar:'green'},
+    {label:'Avg answered call',val:timed.length?fmtSecs(talk/timed.length):'—',bar:'grey'},
+    {label:'Interested',val:count(/interested/i)-count(/not interested/i),bar:'red'},
+    {label:'Call backs',val:count(/call back/i),bar:'yellow'}
+  ];
+  $('#calls-metrics').innerHTML=m.map(x=>'<div class="metric"><div class="metric-bar '+x.bar+'"></div><div class="metric-val">'+x.val+'</div><div class="metric-label">'+x.label+'</div></div>').join('');
+  /* per caller */
+  const by={};
+  rows.forEach(c=>{const k=c.logged_by||'unknown';const b=by[k]||(by[k]={calls:0,ans:0,talk:0,timed:0,int:0,cb:0});b.calls++;if(callAnswered(c))b.ans++;b.talk+=c.duration_seconds||0;if((c.duration_seconds||0)>0)b.timed++;if(/^interested/i.test(c.outcome||''))b.int++;if(/call back/i.test(c.outcome||''))b.cb++;});
+  const tgt=r.days?CALL_TARGET*(r.days===1?1:r.days):null;
+  $('#calls-target-note').textContent=tgt?'Target: '+CALL_TARGET+' calls a day'+(r.days>1?' ('+tgt+' for '+r.days+' days)':''):'';
+  $('#calls-agents').innerHTML=Object.entries(by).sort((a,b)=>b[1].calls-a[1].calls).map(([k,b])=>
+    '<tr><td><b>'+esc(k)+'</b></td><td>'+b.calls+'</td><td>'+b.ans+' <span style="color:var(--muted)">('+Math.round(b.ans*100/b.calls)+'%)</span></td><td>'+fmtSecs(b.talk)+'</td><td>'+(b.timed?fmtSecs(b.talk/b.timed):'—')+'</td><td>'+b.int+'</td><td>'+b.cb+'</td><td>'+
+    (tgt?'<div class="tgt" title="'+b.calls+' of '+tgt+'"><span style="width:'+Math.min(100,Math.round(b.calls*100/tgt))+'%"></span></div><div style="font-size:11px;color:var(--muted)">'+b.calls+' / '+tgt+'</div>':'—')+'</td></tr>').join('')||'<tr><td colspan="8" style="color:var(--muted)">No calls yet.</td></tr>';
+  /* outcomes */
+  const oc={};rows.forEach(c=>{const k=c.outcome||'—';oc[k]=(oc[k]||0)+1;});
+  const max=Math.max(1,...Object.values(oc));
+  $('#calls-outcomes').innerHTML=Object.entries(oc).sort((a,b)=>b[1]-a[1]).map(([k,n])=>'<div class="oc-row"><span>'+esc(k)+'</span><div class="oc-bar"><span style="width:'+Math.round(n*100/max)+'%"></span></div><b style="text-align:right">'+n+'</b></div>').join('')||'<div style="padding:10px 18px;color:var(--muted);font-size:13px">No calls yet.</div>';
+  /* list */
+  $('#calls-count').textContent=rows.length+' call'+(rows.length===1?'':'s')+' · '+new Set(rows.map(c=>c.lead_id)).size+' leads';
+  $('#calls-tbody').innerHTML=rows.slice(0,500).map(c=>{const l=lead(c.lead_id);const d=c.duration_seconds;
+    return '<tr data-lead="'+esc(c.lead_id||'')+'"><td style="white-space:nowrap">'+new Date(c.created_at).toLocaleString('en-ZA',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'</td><td><b>'+esc(l.business_name||'(deleted lead)')+'</b><div style="font-size:12px;color:var(--muted);font-family:JetBrains Mono">'+esc(c.phone||l.phone||'')+'</div></td><td>'+esc(l.industry||'—')+'</td><td>'+esc(l.location||'—')+'</td><td>'+esc(c.logged_by||'')+'</td><td>'+esc(c.outcome||'')+'</td><td style="font-family:JetBrains Mono">'+(d==null?'—':d>0?fmtSecs(d):'not answered')+'</td><td>'+esc(l.status||'')+'</td><td style="max-width:260px;color:var(--muted)">'+esc(c.notes||'')+'</td></tr>';}).join('');
+  $('#calls-empty').classList.toggle('hidden',rows.length>0);
+  $$('#calls-tbody tr[data-lead]').forEach(tr=>tr.onclick=()=>{if(tr.dataset.lead&&LEADS.some(l=>l.id===tr.dataset.lead))openDetail(tr.dataset.lead);});
+  $('#calls-sub').textContent='Every call logged from the phone app and the CRM · updates every 15 seconds';
+}
+$('#calls-range').onchange=()=>renderCalls();
+$('#calls-agent').onchange=()=>{CALLS_KEY='';renderCalls(true);};
+$('#calls-csv').onclick=()=>{
+  const lead=id=>LEADS.find(l=>l.id===id)||{};
+  const cur=$('#calls-agent').value,rows=cur?CALLS.filter(c=>(c.logged_by||'unknown')===cur):CALLS;
+  const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const csv=[['When','Business','Phone','Category','Area','Caller','Outcome','Duration (s)','Answered','Status now','Note']].concat(rows.map(c=>{const l=lead(c.lead_id);return[new Date(c.created_at).toLocaleString('en-ZA'),l.business_name,c.phone||l.phone,l.industry,l.location,c.logged_by,c.outcome,c.duration_seconds,callAnswered(c)?'yes':'no',l.status,c.notes];})).map(r=>r.map(q).join(',')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='calls-'+$('#calls-range').value+'.csv';a.click();
+};
 
 /* LEAD DETAIL */
 async function openDetail(id){
@@ -1653,10 +1784,11 @@ $$('.nav-btn[data-view]').forEach(btn=>{
     /* close any open modals */
     $$('.backdrop').forEach(m=>m.classList.add('hidden'));
     /* hide all views */
-    ['dashboard','leads','pipeline','team','services','invoices','quotes'].forEach(n=>{const el=$('#view-'+n);if(el)el.classList.add('hidden');});
+    ['dashboard','leads','calls','pipeline','team','services','invoices','quotes'].forEach(n=>{const el=$('#view-'+n);if(el)el.classList.add('hidden');});
     const target=$('#view-'+v);if(target)target.classList.remove('hidden');
     if(v==='pipeline')renderBoard();
     if(v==='team')renderTeamDashboard();
+    if(v==='calls')renderCalls();
     if(v==='services')renderServices();
     if(v==='invoices')renderInvoices();
     if(v==='quotes')renderQuotes();
