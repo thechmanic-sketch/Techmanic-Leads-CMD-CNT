@@ -1,12 +1,13 @@
 {
-  "web": 5,
+  "web": 6,
   "minNative": 1,
   "files": [
     "index.html",
+    "dialog.js",
     "app.js",
     "app.css",
     "profile.js",
     "whatsapp.js"
   ],
-  "notes": "WhatsApp follow-up after each call"
+  "notes": "Fix: X / back / Do Not Call / settings pop-ups now work in the app"
 }

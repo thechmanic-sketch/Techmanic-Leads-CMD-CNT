@@ -131,9 +131,9 @@ $('#o-wa-reset').onclick = () => {
   const all = LS.get('dl_wa_tpl', {}); delete all[outcome]; LS.set('dl_wa_tpl', all);
   $('#o-wa-text').value = waFill(WA_DEFAULTS[outcome], call.lead); $('#o-wa-text').dataset.edited = '';
 };
-$('#m-portfolio').onclick = () => {
+$('#m-portfolio').onclick = async () => {
   $('#menu').classList.add('hidden');
-  const v = prompt('Link to an example website you built (added to the "Interested" WhatsApp). Leave empty for none.', LS.get('dl_portfolio', ''));
+  const v = await uiPrompt('Link to an example website you built (added to the "Interested" WhatsApp). Leave empty for none.', LS.get('dl_portfolio', ''), { type: 'url', ok: 'Save' });
   if (v === null) return;
   LS.set('dl_portfolio', v.trim());
   toast(v.trim() ? 'Example link saved' : 'Example link removed');

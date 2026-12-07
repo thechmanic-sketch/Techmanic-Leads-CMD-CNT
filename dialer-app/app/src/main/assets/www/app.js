@@ -280,9 +280,9 @@ function stage(s) {
   $('#d-countdown').classList.toggle('hidden', s !== 'countdown');
 }
 
-function startSession() {
+async function startSession() {
   const prob = callingHoursProblem();
-  if (prob && !confirm(prob + '\n\nCall anyway?')) return;
+  if (prob && !(await uiConfirm(prob + '\n\nCall anyway?', { ok: 'Call anyway' }))) return;
   queue = buildQueue();
   qi = 0;
   if (!queue.length) return toast('No leads in this list', 'err');
@@ -477,18 +477,18 @@ $('#l-pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('#l-go'
 $('#h-menu').onclick = () => $('#menu').classList.toggle('hidden');
 $('#m-refresh').onclick = () => { $('#menu').classList.add('hidden'); goHome(true); };
 $('#m-perms').onclick = () => { $('#menu').classList.add('hidden'); if (NATIVE) Android.requestPermissions(); };
-$('#m-gap').onclick = () => {
+$('#m-gap').onclick = async () => {
   $('#menu').classList.add('hidden');
-  const v = parseInt(prompt('Seconds to read the profile before each auto-dial (5–60)', LS.get('dl_gap', 10)), 10);
+  const v = parseInt(await uiPrompt('Seconds to read the profile before each auto-dial (5–60)', LS.get('dl_gap', 10), { type: 'number', ok: 'Save' }), 10);
   if (v >= 3 && v <= 120) { LS.set('dl_gap', v); toast('Next calls wait ' + v + ' seconds'); }
 };
-$('#m-target').onclick = () => {
+$('#m-target').onclick = async () => {
   $('#menu').classList.add('hidden');
-  const v = parseInt(prompt('Daily call target', target), 10);
+  const v = parseInt(await uiPrompt('Daily call target', target, { type: 'number', ok: 'Save' }), 10);
   if (v > 0) { target = v; LS.set('dl_target', v); renderHome(); }
 };
-$('#m-logout').onclick = () => {
-  if (outbox.length && !confirm(outbox.length + ' result(s) haven\'t synced yet. Sign out anyway? (They stay on this phone.)')) return;
+$('#m-logout').onclick = async () => {
+  if (outbox.length && !(await uiConfirm(outbox.length + ' result(s) haven\'t synced yet. Sign out anyway? (They stay on this phone.)', { ok: 'Sign out', danger: true }))) return;
   session = null; LS.del('dl_session'); $('#menu').classList.add('hidden'); show('login');
 };
 $('#perm-fix').onclick = () => NATIVE && Android.requestPermissions();
@@ -505,7 +505,7 @@ $('#q-start').onclick = startSession;
 
 $('#d-call').onclick = dial;
 $('#d-skip').onclick = () => { clearTimers(); if (queue[qi]) calledThisSession.add(queue[qi].id); qi++; renderLead(); };
-$('#d-stop').onclick = () => { if (confirm('Stop calling and go back?')) stopSession(); };
+$('#d-stop').onclick = async () => { if (await uiConfirm('Stop calling and go back to the home screen?', { ok: 'Stop calling', cancel: 'Keep calling', danger: true })) stopSession(); };
 $('#d-ended').onclick = () => checkCallEnded(true);
 $('#d-cd-now').onclick = () => { clearTimers(); dial(); };
 $('#d-cd-pause').onclick = () => { clearTimers(); stage('idle'); };
@@ -516,8 +516,8 @@ $('#d-wa').onclick = () => {
   const url = 'https://wa.me/' + intl(n) + '?text=' + encodeURIComponent(text);
   if (NATIVE) Android.openUrl(url); else window.open(url);
 };
-$('#d-dnc').onclick = () => {
-  const l = queue[qi]; if (!l || !confirm('Mark ' + l.business_name + ' as Do Not Call?')) return;
+$('#d-dnc').onclick = async () => {
+  const l = queue[qi]; if (!l || !(await uiConfirm('Mark ' + l.business_name + ' as Do Not Call?', { ok: 'Do not call', danger: true }))) return;
   call = { lead: l, number: normPhone(l.phone), start: Date.now(), duration: null, noCall: true };
   outcome = 'Do not call';
   saveOutcome();
@@ -531,8 +531,9 @@ $('#done-home').onclick = () => goHome(true);
 
 /* Android back button */
 window.onBackButton = () => {
+  if (window.uiDialogOpen && uiDialogOpen()) { uiDialogClose(); return true; }
   if (!$('#menu').classList.contains('hidden')) { $('#menu').classList.add('hidden'); return true; }
-  if (current === 'dial' || current === 'outcome') { if (confirm('Stop calling and go back?')) stopSession(); return true; }
+  if (current === 'dial' || current === 'outcome') { $('#d-stop').onclick(); return true; }
   if (current === 'done') { goHome(true); return true; }
   return false;
 };

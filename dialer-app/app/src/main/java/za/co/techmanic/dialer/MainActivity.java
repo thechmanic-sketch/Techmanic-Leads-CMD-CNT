@@ -17,6 +17,7 @@ import android.provider.Settings;
 import android.telephony.TelephonyManager;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -142,6 +143,8 @@ public class MainActivity extends Activity {
             }
         });
 
+        // Lets confirm()/alert()/prompt() show as normal Android pop-ups.
+        web.setWebChromeClient(new WebChromeClient());
         web.addJavascriptInterface(new Bridge(), "Android");
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else loadHome();
