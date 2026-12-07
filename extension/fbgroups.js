@@ -10,7 +10,7 @@
   window.__tmFb = true;
 
   const S = chrome.storage.local;
-  const K = { on: 'tm_fb_on', send: 'tm_fb_autosend', log: 'tm_fb_autolog', more: 'tm_fb_seemore', book: 'tm_fb_log' };
+  const K = { on: 'tm_fb_on', send: 'tm_fb_autosend', log: 'tm_fb_autolog', more: 'tm_fb_seemore', book: 'tm_fb_log', skip: 'tm_fb_skip' };
   const SOCIAL = /facebook\.com|fb\.com|fb\.me|instagram\.com|wa\.me|whatsapp\.com|messenger\.com|m\.me|tiktok\.com|linktr\.ee|youtube\.com|youtu\.be/i;
 
   /* Industry guess from the words in the advert. First match wins, so specific trades come first. */
@@ -44,6 +44,7 @@
 
   let on = true, autoSend = false, autoLog = true, seeMore = true;
   let saved = new Set();   // phones / emails already in the extension's list
+  let skipped = new Set(); // phones / emails you deleted with ✕ (not logged again)
   let found = 0, loggedNow = 0;
   let panel, timer, lastUrl = location.href;
 
@@ -59,7 +60,8 @@
   }
 
   async function loadState() {
-    const d = await S.get([K.on, K.send, K.log, K.more, TM.LEADS_KEY, K.book]);
+    const d = await S.get([K.on, K.send, K.log, K.more, TM.LEADS_KEY, K.book, K.skip]);
+    skipped = new Set(d[K.skip] || []);
     on = d[K.on] !== false;
     autoSend = d[K.send] === true;
     autoLog = d[K.log] !== false;
@@ -137,6 +139,20 @@
     return (plain(text).match(PHONE_RE) || []).map(TM.normPhone).filter(p => /^0[1-8]\d{8}$/.test(p));
   }
 
+  /* Facebook describes every picture for blind users, and for adverts that description
+     usually contains the words printed on the picture:
+     May be an image of text that says 'PLUMBER 24/7 CALL 072 345 6789'. */
+  function imageText(art) {
+    return [...art.querySelectorAll('img[alt]')]
+      .filter(i => { const c = i.closest('[role="article"]'); return !c || c === art; })
+      .map(i => {
+        const a = i.getAttribute('alt') || '';
+        const m = a.match(/(?:text that says|text which says|that says)[\s:]*["“'‘]?([\s\S]+?)["”'’]?\s*$/i);
+        return m ? m[1].trim() : '';
+      })
+      .filter(Boolean).join('\n');
+  }
+
   function postText(art, who) {
     // read from the page itself so line breaks survive, then cut out the comments and our bar
     let text = art.innerText || '';
@@ -164,8 +180,11 @@
     const whoLink = head && (head.closest('a') || head.querySelector('a'));
     if (whoLink) whoUrl = decodeLink(whoLink.getAttribute('href')).split('?')[0];
 
-    const text = postText(art, who);
-    const desc = describe(text);
+    const own = postText(art, who);
+    // words Facebook itself read out of the advert's pictures
+    const imgText = imageText(art);
+    const text = imgText ? own + '\n' + imgText : own;
+    const desc = describe(own) + (imgText ? '\n[Text in the picture] ' + imgText.replace(/\n/g, ' ') : '');
 
     // links in the post itself, not in the comments under it
     const links = [...art.querySelectorAll('a[href]')].filter(a => { const c = a.closest('[role="article"]'); return !c || c === art; })
@@ -181,8 +200,8 @@
     const whatsapp = TM.normPhone(waLinks[0] || '') || phones.find(TM.isMobile) || '';
     const phone = phones.find(TM.isMobile) || phones[0] || '';
     return {
-      who, whoUrl, text, desc, phones, phone, whatsapp, emails, website, socials, postUrl,
-      business: nameFromText(text),
+      who, whoUrl, text, desc, imgText, phones, phone, whatsapp, emails, website, socials, postUrl,
+      business: nameFromText(own) || (imgText ? nameFromText(imgText) : ''),
       industry: guessIndustry(text),
       area: guessArea(text) || guessArea(groupName()),
       hasContact: !!(phone || emails.length)
@@ -191,6 +210,7 @@
 
   const keysOf = p => [...p.phones, ...p.emails].filter(Boolean);
   const isSaved = p => keysOf(p).some(k => saved.has(k));
+  const isSkipped = p => keysOf(p).some(k => skipped.has(k));
 
   /* Top-level posts only (comments are articles inside articles). */
   function posts() {
@@ -231,9 +251,23 @@
     const line = (icon, v) => v ? '<span class="tm-fb-kv">' + icon + ' ' + esc(v) + '</span>' : '';
     return '<div class="tm-fb-row"><span class="tm-fb-logo">TM</span>' +
       line('👤', p.who) + line('🏢', p.business) + line('🏷️', p.industry) + line('📍', p.area) +
-      (done ? '<span class="tm-fb-done">Logged ✓</span>' : '<button class="tm-fb-save">Save lead</button>') + '</div>' +
+      '<span class="tm-fb-acts"><button class="tm-fb-edit" title="Check or fix the details, then log">✍ Edit</button>' +
+      (done ? '<span class="tm-fb-done">Logged ✓</span>' : '<button class="tm-fb-save">Save lead</button>') +
+      '<button class="tm-fb-del" title="Not a lead: delete this log and never log it again">✕</button></span></div>' +
       '<div class="tm-fb-row">' + line('📞', p.phones.join(', ')) + line('💬', p.whatsapp ? 'WhatsApp ' + p.whatsapp : '') +
-      line('✉️', p.emails.join(', ')) + line('🌐', p.website || 'no website') + '</div>';
+      line('✉️', p.emails.join(', ')) + line('🌐', p.website || 'no website') +
+      (p.imgText && phonesIn(p.imgText).length ? '<span class="tm-fb-kv">🖼️ number read from the picture</span>' : '') + '</div>';
+  }
+
+  /* Posts with no number we could read (often the number is only in a picture):
+     a small "log by hand" button, so you can type it in. */
+  function addChip(art) {
+    if (art.querySelector(':scope > .tm-fb-bar')) return;
+    const chip = document.createElement('div');
+    chip.className = 'tm-fb-bar tm-fb-chip';
+    chip.innerHTML = '<span class="tm-fb-logo">TM</span><span class="tm-fb-muted">No number found in the text.</span><button class="tm-fb-edit">✍ Log by hand</button>';
+    chip.querySelector('button').onclick = e => { e.preventDefault(); e.stopPropagation(); openForm(readPost(art)); };
+    art.appendChild(chip);
   }
 
   function scan() {
@@ -247,12 +281,27 @@
       // wait for "See more" to open before deciding / logging
       const waiting = seeMore && !art.dataset.tmMore && seeMoreButton(art);
       if (!p.hasContact) {
-        if (!waiting && p.text.length > 40) art.dataset.tmFb = 'none';
+        if (!waiting && (p.text.length > 40 || art.querySelector('img[alt]'))) { art.dataset.tmFb = 'none'; addChip(art); }
         continue;
       }
+      const chip = art.querySelector(':scope > .tm-fb-chip');
+      if (chip) chip.remove();
+      let bar = art.querySelector(':scope > .tm-fb-bar');
+      // deleted with ✕: show a small "removed" line with undo, never log it
+      if (isSkipped(p)) {
+        if (!bar) { bar = document.createElement('div'); art.appendChild(bar); }
+        if (bar.dataset.sig !== 'skip') {
+          bar.className = 'tm-fb-bar tm-fb-chip';
+          bar.dataset.sig = 'skip';
+          bar.innerHTML = '<span class="tm-fb-logo">TM</span><span class="tm-fb-muted">Removed: not a lead.</span><button class="tm-fb-edit">↩ Undo</button>';
+          bar.querySelector('button').onclick = async e => { e.preventDefault(); e.stopPropagation(); await unskip(keysOf(readPost(art))); bar.dataset.sig = ''; schedule(); };
+        }
+        art.dataset.tmFb = 'ad';
+        continue;
+      }
+      if (bar && bar.dataset.sig === 'skip') { bar.className = 'tm-fb-bar'; bar.dataset.sig = ''; }
       count++;
       const done = isSaved(p);
-      let bar = art.querySelector(':scope > .tm-fb-bar');
       if (!bar) {
         bar = document.createElement('div');
         bar.className = 'tm-fb-bar';
@@ -264,6 +313,8 @@
         bar.innerHTML = barHtml(p, done);
         const btn = bar.querySelector('.tm-fb-save');
         if (btn) btn.onclick = e => { e.preventDefault(); e.stopPropagation(); saveLeads([readPost(art)]); };
+        bar.querySelector('.tm-fb-edit').onclick = e => { e.preventDefault(); e.stopPropagation(); openForm(readPost(art)); };
+        bar.querySelector('.tm-fb-del').onclick = e => { e.preventDefault(); e.stopPropagation(); removeLog(keysOf(readPost(art))); };
       }
       art.dataset.tmFb = 'ad';
       if (autoLog && !done && !waiting) toLog.push(p);
@@ -283,21 +334,12 @@
 
   /* ---------- saving (the leads list) + the Facebook log (for CSV export) ---------- */
   let saving = Promise.resolve();
-  function saveLeads(list, quiet) {
-    saving = saving.then(() => doSave(list, quiet)).catch(e => console.warn('TM save', e));
+  function saveLeads(list, opts) {
+    saving = saving.then(() => doSave(list, opts)).catch(e => console.warn('TM save', e));
     return saving;
   }
-  async function doSave(list, quiet) {
-    const d = await S.get([TM.LEADS_KEY, K.book]);
-    const all = d[TM.LEADS_KEY] || [];
-    const book = d[K.book] || [];
-    const g = groupName();
-    let added = 0;
-    for (const p of list) {
-      const keys = keysOf(p);
-      if (!keys.length || keys.some(k => saved.has(k))) continue;
-      keys.forEach(k => saved.add(k));
-      const rec = {
+  function makeRec(p, g, keys) {
+    return {
         key: 'fbg:' + keys[0],
         name: p.business || p.who || 'Facebook advertiser',
         contact_person: p.who,
@@ -317,13 +359,50 @@
         post_text: p.desc,
         // advertising but no proper website = a hot lead for a website
         score: p.website ? 'Warm' : 'Hot',
-        found_at: new Date().toISOString(), sent: false, source: 'Facebook'
+        found_at: new Date().toISOString(), sent: false, source: 'Facebook',
+        manual: !!p.manual
       };
+  }
+
+  /* opts.quiet: no "already logged" message. opts.replace: a hand-checked lead replaces
+     the one already logged with the same number (if it has not gone to the CRM yet). */
+  async function doSave(list, opts) {
+    opts = opts === true ? { quiet: true } : (opts || {});
+    const d = await S.get([TM.LEADS_KEY, K.book]);
+    const all = d[TM.LEADS_KEY] || [];
+    const book = d[K.book] || [];
+    const g = groupName();
+    let added = 0, updated = 0;
+    for (const p of list) {
+      const keys = keysOf(p);
+      if (!keys.length) continue;
+      if (keys.some(k => saved.has(k))) {
+        if (!opts.replace) continue;
+        const hit = l => keysOfLead(l).some(k => keys.includes(k));
+        const old = all.find(hit);
+        if (old && old.sent) { toast('Already sent to the CRM. Change it there.'); continue; }
+        const rec = makeRec(p, g, keys);
+        if (old) { rec.found_at = old.found_at; Object.keys(old).forEach(k => delete old[k]); Object.assign(old, rec); }
+        else all.unshift(rec);
+        const ob = book.find(hit);
+        if (ob) { Object.keys(ob).forEach(k => delete ob[k]); Object.assign(ob, rec); } else book.unshift(rec);
+        keys.forEach(k => saved.add(k));
+        updated++;
+        continue;
+      }
+      keys.forEach(k => saved.add(k));
+      const rec = makeRec(p, g, keys);
       all.unshift(rec);
       book.unshift(rec);
       added++;
     }
-    if (!added) { if (!quiet) toast('Already logged'); return; }
+    if (!added && !updated) { if (!opts.quiet && !opts.replace) toast('Already logged'); return; }
+    if (updated && !added) {
+      await S.set({ [TM.LEADS_KEY]: all, [K.book]: book });
+      toast('Lead updated ✓');
+      schedule();
+      return;
+    }
     if (book.length > 3000) book.length = 3000;
     await S.set({ [TM.LEADS_KEY]: all, [K.book]: book });
     loggedNow += added;
@@ -352,6 +431,174 @@
     document.documentElement.appendChild(a); a.click(); a.remove();
   }
 
+  /* ---------- deleting a log (e.g. someone just selling an item) ---------- */
+  async function removeLog(keys) {
+    keys = keys.filter(Boolean);
+    if (!keys.length) return;
+    const d = await S.get([TM.LEADS_KEY, K.book, K.skip]);
+    const hit = l => keysOfLead(l).some(k => keys.includes(k));
+    const all = d[TM.LEADS_KEY] || [];
+    const wasSent = all.some(l => hit(l) && l.sent);
+    const skip = new Set(d[K.skip] || []);
+    keys.forEach(k => { skip.add(k); skipped.add(k); saved.delete(k); });
+    await S.set({
+      [TM.LEADS_KEY]: all.filter(l => !hit(l) || l.sent),
+      [K.book]: (d[K.book] || []).filter(l => !hit(l)),
+      [K.skip]: [...skip].slice(-5000)
+    });
+    loggedNow = Math.max(0, loggedNow - 1);
+    toast(wasSent ? 'Removed from the log. It was already sent to the CRM, so delete it there too.' : 'Removed ✕');
+    schedule();
+  }
+  async function unskip(keys) {
+    const skip = new Set((await S.get(K.skip))[K.skip] || []);
+    keys.forEach(k => { skip.delete(k); skipped.delete(k); });
+    await S.set({ [K.skip]: [...skip] });
+  }
+
+  /* ---------- logging by hand ---------- */
+  function emptyPost() {
+    return { who: '', whoUrl: '', text: '', desc: '', imgText: '', phones: [], phone: '', whatsapp: '', emails: [], website: '', socials: [], postUrl: '', business: '', industry: '', area: guessArea(groupName()) };
+  }
+  // a piece of text you highlighted with the mouse, on top of what the post around it says
+  function fromText(sel, base) {
+    const p = Object.assign(emptyPost(), base || {});
+    const ph = phonesIn(sel);
+    const em = (plain(sel).match(EMAIL_RE) || []).map(e => e.toLowerCase());
+    if (ph.length) { p.phones = ph; p.phone = ph.find(TM.isMobile) || ph[0]; p.whatsapp = ph.find(TM.isMobile) || p.whatsapp; }
+    if (em.length) p.emails = em;
+    p.business = nameFromText(sel) || p.business;
+    p.industry = guessIndustry(sel) || p.industry;
+    p.area = guessArea(sel) || p.area;
+    p.desc = sel.slice(0, 1200);
+    return p;
+  }
+
+  function closeForm() {
+    const f = document.getElementById('tm-fb-form');
+    if (f) f.remove();
+    if (panel) panel.style.visibility = '';
+  }
+
+  function openForm(p) {
+    closeForm();
+    p = Object.assign(emptyPost(), p || {});
+    const f = document.createElement('div');
+    f.id = 'tm-fb-form';
+    const field = (name, label, attrs) => '<label>' + label + '<input name="' + name + '" ' + (attrs || '') + '></label>';
+    f.innerHTML =
+      '<div class="tm-fb-top"><b>✍ Log this lead</b><button data-x title="Close">✕</button></div>' +
+      '<div class="tm-fb-fbody">' +
+      '<div class="tm-fb-muted">Check the details. If the number is only in the picture, type it in. A phone, WhatsApp or email is needed.</div>' +
+      field('who', 'Posted by') + field('business', 'Business name') +
+      field('phone', 'Phone', 'inputmode="tel" placeholder="e.g. 072 345 6789"') +
+      field('whatsapp', 'WhatsApp (if different)', 'inputmode="tel"') +
+      field('other', 'Other numbers') + field('email', 'Email') + field('website', 'Website') +
+      '<div class="tm-fb-two">' + field('industry', 'Industry', 'list="tm-fb-inds"') + field('area', 'Area') + '</div>' +
+      '<label>What they do<textarea name="desc" rows="5"></textarea></label>' +
+      '<datalist id="tm-fb-inds">' + INDUSTRIES.map(i => '<option value="' + esc(i[0]) + '">').join('') + '</datalist>' +
+      '<div class="tm-fb-err"></div>' +
+      '<div class="tm-fb-btns"><button data-save class="tm-fb-main">Save lead</button><button data-x>Cancel</button></div>' +
+      '</div>';
+    const set = (n, v) => { f.querySelector('[name="' + n + '"]').value = v || ''; };
+    set('who', p.who); set('business', p.business || p.who); set('phone', p.phone);
+    set('whatsapp', p.whatsapp && p.whatsapp !== p.phone ? p.whatsapp : '');
+    set('other', p.phones.filter(x => x !== p.phone && x !== p.whatsapp).join(', '));
+    set('email', p.emails.join(', ')); set('website', p.website); set('industry', p.industry); set('area', p.area);
+    set('desc', p.desc);
+    // keep Facebook's keyboard shortcuts away from what you type here
+    ['keydown', 'keyup', 'keypress'].forEach(t => f.addEventListener(t, e => { e.stopPropagation(); if (t === 'keydown' && e.key === 'Escape') closeForm(); }));
+    f.addEventListener('click', e => {
+      if (e.target.closest('[data-x]')) { e.preventDefault(); closeForm(); }
+      if (e.target.closest('[data-save]')) { e.preventDefault(); saveForm(f, p); }
+    });
+    document.documentElement.appendChild(f);
+    if (panel) panel.style.visibility = 'hidden';
+    const first = f.querySelector(p.phone ? '[name="business"]' : '[name="phone"]');
+    if (first) first.focus();
+  }
+
+  async function saveForm(f, base) {
+    const val = n => f.querySelector('[name="' + n + '"]').value.trim();
+    const numsFrom = s => { const found = phonesIn(s); const one = TM.normPhone(s); return found.length ? found : (/^0[1-8]\d{8}$/.test(one) ? [one] : []); };
+    const main = numsFrom(val('phone'));
+    const wa = numsFrom(val('whatsapp'))[0] || '';
+    const others = val('other').split(/[,;\/]| or /i).flatMap(numsFrom);
+    const phones = [...new Set([...main, ...(wa ? [wa] : []), ...others])];
+    const emails = (val('email').match(EMAIL_RE) || []).map(e => e.toLowerCase());
+    const err = f.querySelector('.tm-fb-err');
+    if (val('phone') && !main.length) { err.textContent = 'That phone number does not look right (10 digits, e.g. 072 345 6789).'; return; }
+    if (!phones.length && !emails.length) { err.textContent = 'Type a phone, WhatsApp or email first.'; return; }
+    const phone = main.find(TM.isMobile) || main[0] || phones[0] || '';
+    const p = {
+      who: val('who'), whoUrl: base.whoUrl, business: val('business'), phones, phone,
+      whatsapp: wa || (TM.isMobile(phone) ? phone : ''), emails, website: val('website'), socials: base.socials || [],
+      postUrl: base.postUrl, desc: val('desc'), industry: val('industry'), area: val('area'), manual: true
+    };
+    await unskip(keysOf(p));
+    closeForm();
+    saveLeads([p], { replace: true });
+  }
+
+  /* ---------- pick a post with the mouse ---------- */
+  let picking = false, hoverEl = null, mouseX = 0, mouseY = 0;
+  function targetAt(el) {
+    if (!el || !el.closest || el.closest('#tm-fb-panel, #tm-fb-form')) return null;
+    const post = posts().find(a => a.contains(el));
+    if (post) return post;
+    // not inside a post we know: take the nearest block of text around the mouse
+    let n = el;
+    for (let i = 0; i < 8 && n && n.parentElement && n !== document.body; i++) {
+      if (n.getBoundingClientRect().height > 100 && (n.innerText || '').trim().length > 30) return n;
+      n = n.parentElement;
+    }
+    return el;
+  }
+  function highlight(t) {
+    if (hoverEl === t) return;
+    if (hoverEl) hoverEl.classList.remove('tm-fb-hl');
+    hoverEl = t;
+    if (t) t.classList.add('tm-fb-hl');
+  }
+  function startPick() {
+    picking = true;
+    document.documentElement.classList.add('tm-fb-picking');
+    toast('Point at the advert and click it. Esc to cancel.');
+    highlight(targetAt(document.elementFromPoint(mouseX, mouseY)));
+  }
+  function stopPick() {
+    picking = false;
+    document.documentElement.classList.remove('tm-fb-picking');
+    highlight(null);
+  }
+  document.addEventListener('mousemove', e => {
+    mouseX = e.clientX; mouseY = e.clientY;
+    if (picking) highlight(targetAt(e.target));
+  }, true);
+  ['mousedown', 'mouseup', 'click'].forEach(type => document.addEventListener(type, e => {
+    if (!picking || !e.target.closest || e.target.closest('#tm-fb-panel, #tm-fb-form')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (type !== 'click') return;
+    const t = targetAt(e.target);
+    stopPick();
+    if (t) openForm(readPost(t));
+  }, true));
+  document.addEventListener('keydown', e => {
+    if (e.target && e.target.closest && e.target.closest('#tm-fb-form')) return;
+    if (e.key === 'Escape' && picking) { stopPick(); return; }
+    // Alt+L: log the text you highlighted, or the post under the mouse
+    if (e.altKey && !e.ctrlKey && (e.key === 'l' || e.key === 'L')) {
+      if (!isGroup()) return;
+      e.preventDefault(); e.stopPropagation();
+      const s = getSelection();
+      const sel = String(s || '').trim();
+      const anchor = sel && s.anchorNode ? (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement) : document.elementFromPoint(mouseX, mouseY);
+      const t = targetAt(anchor);
+      const base = t ? readPost(t) : emptyPost();
+      openForm(sel ? fromText(sel, base) : base);
+    }
+  }, true);
+
   /* ---------- floating panel ---------- */
   function buildPanel() {
     panel = document.createElement('div');
@@ -363,6 +610,12 @@
       const act = b.dataset.act;
       if (act === 'all') saveAllOnScreen();
       if (act === 'csv') exportCsv();
+      if (act === 'pick') picking ? stopPick() : startPick();
+      if (act === 'add') openForm(emptyPost());
+      if (act === 'del') {
+        const r = ((await S.get(K.book))[K.book] || [])[+b.dataset.i];
+        if (r) removeLog(keysOfLead(r));
+      }
       if (act === 'send') { try { await chrome.runtime.sendMessage({ cmd: 'send' }); toast('Sending to CRM…'); } catch (er) { toast('Open the extension once, then try again'); } }
       if (act === 'min') { panel.classList.toggle('tm-min'); }
       if (act === 'off') { on = !on; await S.set({ [K.on]: on }); on ? scan() : clearBars(); renderPanel(); }
@@ -385,7 +638,8 @@
       const d = await S.get([TM.LEADS_KEY, K.book]);
       const unsent = (d[TM.LEADS_KEY] || []).filter(l => !l.sent).length;
       const book = d[K.book] || [];
-      const last = book.slice(0, 4).map(r => '<li><b>' + esc(r.name) + '</b> ' + esc(r.phone || (r.emails || [])[0] || '') + '</li>').join('');
+      const last = book.slice(0, 5).map((r, i) => '<li><span><b>' + esc(r.name) + '</b> ' + esc(r.phone || (r.emails || [])[0] || '') + '</span>' +
+        '<button data-act="del" data-i="' + i + '" title="Delete this log">✕</button></li>').join('');
       const box = (id, v, label) => '<label><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + '> ' + label + '</label>';
       panel.innerHTML =
         '<div class="tm-fb-top"><b>TM Lead Finder</b><span>' +
@@ -399,6 +653,8 @@
             box('tm-fb-log', autoLog, 'Log adverts automatically as I scroll') +
             box('tm-fb-more', seeMore, 'Open “See more” on long posts') +
             box('tm-fb-auto', autoSend, 'Send to CRM as I log') +
+            '<div class="tm-fb-btns"><button data-act="pick" class="' + (picking ? 'tm-fb-on' : '') + '">🎯 Pick a post</button><button data-act="add">➕ Add by hand</button></div>' +
+            '<div class="tm-fb-muted">Tip: highlight text with the mouse, then press <b>Alt+L</b>.</div>' +
             (autoLog ? '' : '<button data-act="all" class="tm-fb-main">Save all on page</button>') +
             '<div class="tm-fb-btns"><button data-act="send">Send to CRM</button><button data-act="csv">Download log (CSV)</button></div>' +
             '<div class="tm-fb-muted">Just scroll the group at a normal pace.</div></div>'
@@ -439,7 +695,35 @@
 #tm-fb-panel label{display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer}
 #tm-fb-panel.tm-min .tm-fb-body{display:none}
 #tm-fb-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(80px);z-index:2147483647;background:#22c55e;color:#04210f;font:600 14px system-ui,sans-serif;padding:9px 16px;border-radius:10px;transition:transform .25s}
-#tm-fb-toast.show{transform:translateX(-50%) translateY(0)}`;
+#tm-fb-toast.show{transform:translateX(-50%) translateY(0)}
+.tm-fb-acts{display:flex;gap:6px;align-items:center;margin-left:auto}
+.tm-fb-acts .tm-fb-save,.tm-fb-acts .tm-fb-done{margin-left:0}
+.tm-fb-edit,.tm-fb-del{cursor:pointer;border:0;border-radius:8px;padding:5px 9px;font:600 12.5px system-ui,sans-serif;background:#1e3a5f;color:#e8f0ff}
+.tm-fb-del{background:#3f1d24;color:#fca5a5}
+.tm-fb-del:hover{background:#7f1d1d;color:#fff}
+.tm-fb-chip{display:flex;align-items:center;gap:8px;padding:5px 10px;opacity:.85}
+.tm-fb-chip .tm-fb-muted{color:#8aa4c4;flex:1}
+#tm-fb-panel .tm-fb-last li{display:flex;justify-content:space-between;align-items:center;gap:6px}
+#tm-fb-panel .tm-fb-last li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tm-fb-panel .tm-fb-last button{margin:0;padding:0 6px;background:transparent;color:#fca5a5;font-size:12px}
+#tm-fb-panel .tm-fb-btns button.tm-fb-on{background:#22c55e;color:#04210f}
+.tm-fb-hl{outline:3px solid #22c55e !important;outline-offset:2px;border-radius:8px}
+html.tm-fb-picking, html.tm-fb-picking *{cursor:crosshair !important}
+#tm-fb-form{position:fixed;right:16px;top:64px;z-index:2147483647;width:330px;max-height:calc(100vh - 80px);overflow:auto;background:#0b1626;color:#e8f0ff;border:1px solid #22c55e;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.5);font:13px/1.4 system-ui,sans-serif}
+#tm-fb-form .tm-fb-top{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-bottom:1px solid #1e3a5f}
+#tm-fb-form .tm-fb-top button{cursor:pointer;border:0;border-radius:8px;background:#1e3a5f;color:#e8f0ff;padding:2px 8px}
+#tm-fb-form .tm-fb-fbody{display:flex;flex-direction:column;gap:7px;padding:10px 12px 12px}
+#tm-fb-form label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#8aa4c4}
+#tm-fb-form *{box-sizing:border-box}
+#tm-fb-form .tm-fb-two label{min-width:0}
+#tm-fb-form input,#tm-fb-form textarea{width:100%;min-width:0;background:#0f2540;color:#e8f0ff;border:1px solid #2b6cb0;border-radius:8px;padding:6px 8px;font:13px system-ui,sans-serif;outline:none}
+#tm-fb-form input:focus,#tm-fb-form textarea:focus{border-color:#22c55e}
+#tm-fb-form .tm-fb-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#tm-fb-form .tm-fb-muted{color:#8aa4c4;font-size:12px}
+#tm-fb-form .tm-fb-err{color:#fca5a5;font-size:12.5px;min-height:0}
+#tm-fb-form .tm-fb-btns{display:flex;gap:8px}
+#tm-fb-form .tm-fb-btns button{flex:1;cursor:pointer;border:0;border-radius:8px;padding:8px;font:600 13px system-ui,sans-serif;background:#1e3a5f;color:#e8f0ff}
+#tm-fb-form .tm-fb-btns .tm-fb-main{background:#22c55e;color:#04210f}`;
     document.documentElement.appendChild(st);
   }
 
@@ -462,5 +746,5 @@
     });
   })();
 
-  window.__tmFbTest = { readPost, posts, phonesIn, guessArea, guessIndustry, nameFromText, scan, saveLeads };
+  window.__tmFbTest = { readPost, posts, phonesIn, guessArea, guessIndustry, nameFromText, scan, saveLeads, openForm, removeLog, startPick, imageText };
 })();
