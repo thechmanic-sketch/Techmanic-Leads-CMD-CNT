@@ -132,7 +132,7 @@ function applyFilter() {
 async function saveSettings() {
   await S.set({ tm_settings: {
     queue: $('#queue').value, max: $('#max').value, speed: $('#speed').value, mode: $('#mode').value,
-    nows: $('#nows').checked, autosend: $('#autosend').checked,
+    nows: $('#nows').checked, v27: true, autosend: $('#autosend').checked,
     ind: $('#sa-ind').value, random: $('#sa-random').checked, places: [...picked]
   } });
 }
@@ -403,11 +403,55 @@ $('#rv-stop').onclick = async () => { await rvSet({ running: false, paused: fals
 $('#rv-resume').onclick = async () => { await rvSet({ running: true, paused: false, message: 'Resuming…' }); await chrome.runtime.sendMessage({ cmd: 'reviewKick' }); renderReview(); };
 $('#rv-auto').onchange = () => S.set({ tm_auto_review: $('#rv-auto').checked });
 
+/* ---------- Find missing websites ---------- */
+async function fdCounts() {
+  const r = await chrome.runtime.sendMessage({ cmd: 'findLoad' });
+  if (!r || r.error) return msg($('#fd-counts'), (r && r.error) || 'Could not read the CRM', 'err');
+  $('#fd-counts').textContent = r.total + ' leads show no website · ' + r.unchecked + ' not searched yet · ' + (r.maybe || 0) + ' maybe (confirm in hunt) · ' + r.autoNone + ' auto-search found nothing · ' + r.none + ' checked on Google: none';
+}
+async function renderFind() {
+  const d = await S.get(['tm_find', 'tm_hunt']);
+  const f = d.tm_find || {}, h = d.tm_hunt || {};
+  const n = (f.queue || []).length, i = Math.min(f.idx || 0, n);
+  let line = f.message || 'Ready.';
+  if ((f.running || f.paused) && n) line = 'Lead ' + Math.min(i + 1, n) + ' of ' + n + ' · found ' + (f.found || 0) + ' · ' + line;
+  else if (f.finished && f.last) line += ' Last: ' + f.last;
+  msg($('#fd-job'), line, f.paused ? 'err' : (f.finished && !f.running ? 'ok' : ''));
+  $('#fd-bar').style.width = n ? Math.round(100 * i / n) + '%' : '0';
+  $('#fd-start').classList.toggle('hidden', !!f.running || !!f.paused);
+  $('#fd-pause').classList.toggle('hidden', !f.running);
+  $('#fd-resume').classList.toggle('hidden', !f.paused);
+  const canResume = !h.active && h.queue && h.idx < h.queue.length;
+  $('#hn-resume').classList.toggle('hidden', !canResume);
+  msg($('#hn-job'), h.message ? h.message + (h.queue ? ' · found ' + (h.found || 0) + ', none ' + (h.none || 0) : '') : '');
+}
+$('#fd-start').onclick = async () => {
+  msg($('#fd-job'), 'Reading your CRM leads…');
+  const r = await chrome.runtime.sendMessage({ cmd: 'findLoad', start: true, again: $('#fd-again').checked });
+  if (!r || r.error) return msg($('#fd-job'), (r && r.error) || 'Could not read the CRM', 'err');
+  if (!r.todo) return msg($('#fd-job'), 'Nothing left to search automatically ✓ Use Website hunt for the rest.', 'ok');
+  renderFind();
+};
+$('#fd-pause').onclick = async () => { const f = (await S.get('tm_find')).tm_find || {}; await S.set({ tm_find: Object.assign(f, { running: false, paused: true, message: 'Paused' }) }); renderFind(); };
+$('#fd-resume').onclick = async () => { const f = (await S.get('tm_find')).tm_find || {}; await S.set({ tm_find: Object.assign(f, { running: true, paused: false, message: 'Resuming…' }) }); await chrome.runtime.sendMessage({ cmd: 'findKick' }); renderFind(); };
+async function hunt(resume) {
+  msg($('#hn-job'), 'Opening Google…');
+  const r = await chrome.runtime.sendMessage({ cmd: 'huntStart', resume });
+  if (!r || r.error) return msg($('#hn-job'), (r && r.error) || 'Could not start', 'err');
+  msg($('#hn-job'), 'Lead ' + (r.idx + 1) + ' of ' + r.total + ': look at the Google tab.', 'ok');
+}
+$('#fd-auto').onchange = () => S.set({ tm_auto_find: $('#fd-auto').checked });
+S.get('tm_auto_find').then(d => { $('#fd-auto').checked = d.tm_auto_find !== false; });
+$('#hn-start').onclick = () => hunt(false);
+$('#hn-resume').onclick = () => hunt(true);
+
 /* ---------- start-up ---------- */
 (async () => {
   const saved = (await S.get('tm_settings')).tm_settings;
   if (saved) {
     $('#queue').value = saved.queue || ''; $('#max').value = saved.max || 120; $('#speed').value = saved.speed || 'normal'; $('#mode').value = saved.mode || 'fast';
+    // 2.7: everyone is collected now (websites get reviewed), so untick "only without a website" once
+    if (saved.nows === true && !saved.v27) { saved.nows = false; saved.v27 = true; await S.set({ tm_settings: saved }); await setState({ onlyNoWebsite: false }); }
     $('#nows').checked = saved.nows === true; $('#autosend').checked = saved.autosend !== false;
     $('#sa-ind').value = saved.ind || ''; $('#sa-random').checked = !!saved.random;
     (saved.places || []).forEach(id => picked.add(id));
@@ -420,6 +464,8 @@ $('#rv-auto').onchange = () => S.set({ tm_auto_review: $('#rv-auto').checked });
   render();
   renderEnrich();
   renderReview();
+  renderFind();
+  fdCounts().catch(() => {});
   renderAuth();
 })();
-chrome.storage.onChanged.addListener(() => { render(); renderEnrich(); renderReview(); });
+chrome.storage.onChanged.addListener(() => { render(); renderEnrich(); renderReview(); renderFind(); });

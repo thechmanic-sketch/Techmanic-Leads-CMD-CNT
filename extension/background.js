@@ -1,6 +1,6 @@
 /* Background worker: knows tab ids, talks to Supabase (sign-in, sending leads).
    Sending runs here so it keeps going even if the popup is closed. */
-importScripts('shared.js', 'sitecheck.js');
+importScripts('shared.js', 'sitecheck.js', 'sitefind.js');
 
 const SB_URL = 'https://ppzwjisjjgjyltfbclee.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBwendqaXNqamdqeWx0ZmJjbGVlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA3MjI3NjIsImV4cCI6MjA5NjI5ODc2Mn0.92Pp-i1-LksMKrE8U4LIONi6zcuTyAerprdTvP1q3j4';
@@ -51,6 +51,9 @@ async function setSend(patch) {
   await chrome.storage.local.set({ [SEND_KEY]: Object.assign(cur, patch, { updated: Date.now() }) });
 }
 
+/* website address -> 'w:host' (to spot the same business when there is no phone number) */
+function siteKey(u) { try { const h = new URL(SiteCheck.normUrl(u)).hostname.replace(/^www./, ''); return h && !SiteCheck.SOCIAL.test(h) && !SiteCheck.isListing(h) ? 'w:' + h : ''; } catch (e) { return ''; } }
+
 /* Send unsent leads to the CRM, skipping numbers the CRM already has. */
 let sending = false;
 let haveCache = null, haveAt = 0; // CRM numbers, re-read at most every 15 min on long runs
@@ -60,17 +63,17 @@ async function sendToCrm() {
   try {
     const s = await getSession();
     if (!s) { await setSend({ running: false, message: 'Sign in first' }); return; }
-    await setSend({ running: true, message: 'Checking the CRM for numbers you already have…', sent: 0, dupes: 0, failed: 0 });
+    await setSend({ running: true, message: 'Checking the CRM for numbers you already haveâ€¦', sent: 0, dupes: 0, failed: 0 });
 
     // Numbers already in the CRM
     const fresh15 = haveCache && Date.now() - haveAt < 15 * 60 * 1000;
     const have = fresh15 ? haveCache : new Set();
     let from = 0;
     while (!fresh15) {
-      const r = await sb('/rest/v1/leads?select=phone,whatsapp', { headers: { Range: from + '-' + (from + 999) } });
+      const r = await sb('/rest/v1/leads?select=phone,whatsapp,website', { headers: { Range: from + '-' + (from + 999) } });
       if (!r.ok) throw new Error('Could not read CRM leads (' + r.status + ')');
       const rows = await r.json();
-      rows.forEach(x => { const a = TM.normPhone(x.phone), b = TM.normPhone(x.whatsapp); if (a) have.add(a); if (b) have.add(b); });
+      rows.forEach(x => { const a = TM.normPhone(x.phone), b = TM.normPhone(x.whatsapp), w = siteKey(x.website); if (a) have.add(a); if (b) have.add(b); if (w) have.add(w); });
       if (rows.length < 1000) break;
       from += 1000;
     }
@@ -86,8 +89,9 @@ async function sendToCrm() {
       const fresh = [];
       chunk.forEach(l => {
         const p = TM.normPhone(l.phone);
-        if (p && have.has(p)) { l.sent = true; l.crm = 'duplicate'; dupes++; }
-        else { fresh.push(l); if (p) have.add(p); }
+        const w = p ? '' : siteKey(l.website);
+        if ((p && have.has(p)) || (w && have.has(w))) { l.sent = true; l.crm = 'duplicate'; dupes++; }
+        else { fresh.push(l); if (p) have.add(p); if (w) have.add(w); }
       });
       if (fresh.length) {
         const r = await sb('/rest/v1/leads', {
@@ -100,6 +104,7 @@ async function sendToCrm() {
           fresh.forEach(l => { l.sent = true; l.crm = 'added'; });
           sent += fresh.length;
           // activity log, like leads added by hand
+          if (Array.isArray(made)) findEnqueue(made.filter(m => !m.website || m.website_status !== 'Has Website')).catch(() => {});
           if (Array.isArray(made)) reviewEnqueue(made.filter(m => m.website).map(m => ({ id: m.id, name: m.business_name, website: m.website, lead_score: m.lead_score }))).catch(() => {});
           if (Array.isArray(made) && made.length) {
             await sb('/rest/v1/activities', {
@@ -118,7 +123,7 @@ async function sendToCrm() {
       const latest = (await chrome.storage.local.get(TM.LEADS_KEY))[TM.LEADS_KEY] || [];
       latest.forEach(l => { const c = byKey.get(l.key || l.phone); if (c) { l.sent = c.sent; l.crm = c.crm; } });
       await chrome.storage.local.set({ [TM.LEADS_KEY]: latest });
-      await setSend({ message: 'Sending… ' + Math.min(i + 50, todo.length) + ' of ' + todo.length, sent, dupes, failed });
+      await setSend({ message: 'Sendingâ€¦ ' + Math.min(i + 50, todo.length) + ' of ' + todo.length, sent, dupes, failed });
     }
     // Keep the extension's own list small on long runs: everything unsent + the 300 newest sent.
     const after = (await chrome.storage.local.get(TM.LEADS_KEY))[TM.LEADS_KEY] || [];
@@ -127,7 +132,7 @@ async function sendToCrm() {
     if (slim.length < after.length) await chrome.storage.local.set({ [TM.LEADS_KEY]: slim });
     const tot = (await chrome.storage.local.get('tm_send_total')).tm_send_total || 0;
     await chrome.storage.local.set({ tm_send_total: tot + sent });
-    await setSend({ running: false, message: 'Done: ' + sent + ' added, ' + dupes + ' already in CRM' + (failed ? ', ' + failed + ' failed' : '') + (tot + sent > sent ? ' · ' + (tot + sent) + ' added in total' : ''), sent, dupes, failed });
+    await setSend({ running: false, message: 'Done: ' + sent + ' added, ' + dupes + ' already in CRM' + (failed ? ', ' + failed + ' failed' : '') + (tot + sent > sent ? ' Â· ' + (tot + sent) + ' added in total' : ''), sent, dupes, failed });
   } catch (e) {
     await setSend({ running: false, message: 'Error: ' + e.message });
   } finally {
@@ -177,7 +182,7 @@ async function enrichSave(lead, place, match, reason) {
     if (place.rating != null) lines.push('Rating ' + place.rating + (place.reviews != null ? ' (' + place.reviews + ' reviews)' : ''));
     if (place.address && !/Address:/i.test(notes)) lines.push('Address: ' + place.address);
     if (place.maps_url) lines.push('Maps: ' + place.maps_url);
-    if (place.closed) lines.push('⚠ Google Maps says this business is permanently closed (' + stamp + ')');
+    if (place.closed) lines.push('âš  Google Maps says this business is permanently closed (' + stamp + ')');
     // Details go first (the dialer reads them), earlier notes and call history stay below.
     notes = notes.replace(/^Rating [^\n]*\n?/im, '');
     patch.notes = (lines.join('\n') + (notes ? '\n' + notes : '')).trim();
@@ -200,7 +205,7 @@ async function enrichSave(lead, place, match, reason) {
   if (place) {
     await sb('/rest/v1/activities', {
       method: 'POST', headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({ lead_id: lead.id, type: 'action', detail: actor + ': Profile filled from Google Maps' + (place.rating != null ? ' (⭐ ' + place.rating + (place.reviews != null ? ', ' + place.reviews + ' reviews' : '') + ')' : '') + (patch.website ? ' · website found: ' + patch.website : '') })
+      body: JSON.stringify({ lead_id: lead.id, type: 'action', detail: actor + ': Profile filled from Google Maps' + (place.rating != null ? ' (â­ ' + place.rating + (place.reviews != null ? ', ' + place.reviews + ' reviews' : '') + ')' : '') + (patch.website ? ' Â· website found: ' + patch.website : '') })
     }).catch(() => {});
   }
   return { ok: true };
@@ -255,7 +260,7 @@ async function runReview() {
       if (!st.running) return;
       const q = st.queue || [];
       let idx = st.idx || 0;
-      if (idx >= q.length) { await rSet({ running: false, finished: Date.now(), message: 'Finished ✓ — see the results in the CRM (Website review filter)' }); return; }
+      if (idx >= q.length) { await rSet({ running: false, finished: Date.now(), message: 'Finished âœ“ â€” see the results in the CRM (Website review filter)' }); return; }
       const chunk = q.slice(idx, idx + 3); // three sites at a time
       await rSet({ message: 'Checking ' + chunk.map(c => c.name).join(', ') });
       const results = await Promise.all(chunk.map(c => SiteCheck.check(c.website).catch(e => null)));
@@ -270,22 +275,184 @@ async function runReview() {
         last = chunk[i].name + ': ' + (r.score != null ? r.score + '/100 ' : '') + r.verdict;
       }
       const now = await rState();
-      await rSet({ idx: idx + chunk.length, counts, last: last || now.last, message: now.running ? 'Working…' : now.message });
+      await rSet({ idx: idx + chunk.length, counts, last: last || now.last, message: now.running ? 'Workingâ€¦' : now.message });
     }
   } catch (e) {
-    await rSet({ running: false, paused: true, message: 'Stopped by an error: ' + e.message + ' — press Resume.' });
+    await rSet({ running: false, paused: true, message: 'Stopped by an error: ' + e.message + ' â€” press Resume.' });
   } finally { reviewing = false; }
 }
 
 /* New leads from the scraper that have a website join the review queue (if switched on). */
-async function reviewEnqueue(items) {
+async function reviewEnqueue(items, force) {
   const auto = (await chrome.storage.local.get('tm_auto_review')).tm_auto_review;
-  if (auto === false || !items.length) return;
+  if ((auto === false && !force) || !items.length) return;
   const st = await rState();
   const busy = st.running || st.paused;
   const queue = busy ? (st.queue || []).concat(items) : items;
-  await rSet(busy ? { queue } : { running: true, paused: false, finished: null, queue, idx: 0, counts: {}, last: '', message: 'Reviewing websites of new leads…' });
+  await rSet(busy ? { queue } : { running: true, paused: false, finished: null, queue, idx: 0, counts: {}, last: '', message: 'Reviewing websites of new leadsâ€¦' });
   if (!st.paused) runReview();
+}
+
+/* ================= Find missing websites =================
+   Leads whose Maps / Facebook listing shows no website may still have one.
+   1. Automatic finder (SiteFind): their email domain + addresses made from the name, checked
+      against their phone number / name + town. Runs in the background, no Google involved.
+   2. Website hunt: opens a normal Google search for one lead at a time; you click the right
+      result (or "No website") and it moves on. You set the pace, so Google sees a person.
+   A found website is saved on the lead and goes straight into the website review. */
+const FKEY = 'tm_find', HKEY = 'tm_hunt';
+let finding = false;
+async function fState() { return (await chrome.storage.local.get(FKEY))[FKEY] || {}; }
+async function fSet(p) { const s = Object.assign(await fState(), p, { updated: Date.now() }); await chrome.storage.local.set({ [FKEY]: s }); return s; }
+async function hState() { return (await chrome.storage.local.get(HKEY))[HKEY] || {}; }
+async function hSet(p) { const s = Object.assign(await hState(), p, { updated: Date.now() }); await chrome.storage.local.set({ [HKEY]: s }); return s; }
+
+const NO_SITE = 'or=(website.is.null,website_status.eq.No%20Website,website_status.eq.Social%20Only)';
+const slimLead = l => ({ id: l.id, business_name: l.business_name, phone: l.phone, whatsapp: l.whatsapp, location: l.location, notes: l.notes || '', website: l.website, website_status: l.website_status, lead_score: l.lead_score, site_search: l.site_search || '' });
+async function actorName() { const s = await getSession(); return (s && s.user && s.user.email || 'extension').split('@')[0]; }
+
+async function noSiteLeads() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const r = await sb('/rest/v1/leads?select=id,business_name,phone,whatsapp,location,notes,website,website_status,lead_score,site_search&' + NO_SITE + '&order=created_at.asc', { headers: { Range: from + '-' + (from + 999) } });
+    if (!r.ok) throw new Error('Could not read CRM leads (' + r.status + ')' + (r.status === 400 ? '. Run the latest supabase-setup.sql first.' : ''));
+    const part = await r.json();
+    rows.push(...part);
+    if (part.length < 1000) break;
+  }
+  return rows;
+}
+
+const HOW = { email: 'their email address', phone: 'their phone number is on it', name: 'their name and town are on it', manual: 'picked on Google' };
+async function saveFoundSite(item, url, how) {
+  const patch = { website: url, website_status: 'Has Website', site_search: 'found:' + how, site_search_at: new Date().toISOString() };
+  if (item.website && item.website !== url) patch.notes = ((item.notes || '') + '\nEarlier link: ' + item.website).trim();
+  const u = await sb('/rest/v1/leads?id=eq.' + item.id, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) });
+  if (!u.ok) return false;
+  await sb('/rest/v1/activities', { method: 'POST', headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ lead_id: item.id, type: 'action', detail: (await actorName()) + ': Website found (' + (HOW[how] || how) + '): ' + url }) }).catch(() => {});
+  // check the site straight away, so the call script knows what to fix
+  reviewEnqueue([{ id: item.id, name: item.business_name, website: url, lead_score: item.lead_score }], true).catch(() => {});
+  return true;
+}
+async function markNoSite(id, kind, note) {
+  await sb('/rest/v1/leads?id=eq.' + id, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_search: kind, site_search_at: new Date().toISOString() }) });
+  if (note) await sb('/rest/v1/activities', { method: 'POST', headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ lead_id: id, type: 'action', detail: (await actorName()) + ': ' + note }) }).catch(() => {});
+}
+
+async function findLoad(opts) {
+  opts = opts || {};
+  if (!(await getSession())) return { error: 'Sign in to the CRM first (bottom of this window).' };
+  let rows;
+  try { rows = await noSiteLeads(); } catch (e) { return { error: e.message }; }
+  const todo = rows.filter(l => !l.site_search || (opts.again && l.site_search === 'none-auto'));
+  const counts = { total: rows.length, unchecked: rows.filter(l => !l.site_search).length,
+    autoNone: rows.filter(l => l.site_search === 'none-auto').length, maybe: rows.filter(l => String(l.site_search || '').startsWith('maybe:')).length, none: rows.filter(l => l.site_search === 'none').length };
+  if (opts.start && todo.length) {
+    await fSet({ running: true, paused: false, queue: todo.map(slimLead), idx: 0, found: 0, none: 0, last: '', finished: null, message: 'Looking for websitesâ€¦' });
+    runFind();
+  }
+  return Object.assign(counts, { todo: todo.length });
+}
+
+async function runFind() {
+  if (finding) return;
+  finding = true;
+  try {
+    while (true) {
+      const st = await fState();
+      if (!st.running) return;
+      const q = st.queue || [];
+      const idx = st.idx || 0;
+      if (idx >= q.length) {
+        await fSet({ running: false, finished: Date.now(), message: 'Finished âœ“ ' + (st.found || 0) + ' website(s) found, ' + (st.maybe || 0) + ' maybe (confirm them in Website hunt), ' + (st.none || 0) + ' none found.' });
+        return;
+      }
+      const chunk = q.slice(idx, idx + 6); // six businesses at a time
+      await fSet({ message: 'Looking for: ' + chunk.map(c => c.business_name).join(', ') });
+      const res = await Promise.all(chunk.map(c => SiteFind.find(c).catch(() => ({ url: '' }))));
+      let found = 0, none = 0, maybe = 0, last = '';
+      for (let i = 0; i < chunk.length; i++) {
+        if (res[i].url) {
+          if (await saveFoundSite(chunk[i], res[i].url, res[i].how)) { found++; last = chunk[i].business_name + ' â†’ ' + res[i].url; }
+        } else if (res[i].maybe) { await markNoSite(chunk[i].id, 'maybe:' + res[i].maybe); maybe++; }
+        else { await markNoSite(chunk[i].id, 'none-auto'); none++; }
+      }
+      const now = await fState();
+      await fSet({ idx: idx + chunk.length, found: (now.found || 0) + found, none: (now.none || 0) + none, maybe: (now.maybe || 0) + maybe, last: last || now.last || '' });
+    }
+  } catch (e) {
+    await fSet({ running: false, paused: true, message: 'Stopped by an error: ' + e.message + '. Press Resume.' });
+  } finally { finding = false; }
+}
+
+/* New leads from the scraper / Facebook with no website go to the automatic finder (unless switched off). */
+async function findEnqueue(rows) {
+  if ((await chrome.storage.local.get('tm_auto_find')).tm_auto_find === false || !rows.length) return;
+  const items = rows.map(slimLead);
+  const st = await fState();
+  const busy = st.running || st.paused;
+  const queue = busy ? (st.queue || []).concat(items) : items;
+  await fSet(busy ? { queue } : { running: true, paused: false, queue, idx: 0, found: 0, none: 0, maybe: 0, last: '', finished: null, message: 'Looking for websites of new leads…' });
+  if (!st.paused) runFind();
+}
+
+/* ---------- Website hunt (Google, at your pace) ---------- */
+const googleSearch = l => 'https://www.google.com/search?q=' + encodeURIComponent([l.business_name, String(l.location || '').split(',')[0]].filter(Boolean).join(' '));
+
+async function huntStart(opts) {
+  opts = opts || {};
+  if (!(await getSession())) return { error: 'Sign in to the CRM first (bottom of this window).' };
+  let st = await hState();
+  if (!(opts.resume && st.queue && st.idx < st.queue.length)) {
+    let rows;
+    try { rows = await noSiteLeads(); } catch (e) { return { error: e.message }; }
+    // leads the automatic finder already tried come first, then ones not checked at all
+    const rank = l => String(l.site_search || '').startsWith('maybe:') ? 0 : l.site_search === 'none-auto' ? 1 : 2;
+    const q = rows.filter(l => rank(l) < 2 || !l.site_search).sort((a, b) => rank(a) - rank(b));
+    if (!q.length) return { error: 'Nothing left to check: every lead without a website has been checked.' };
+    st = { queue: q.map(slimLead), idx: 0, found: 0, none: 0, skipped: 0 };
+  }
+  const item = st.queue[st.idx];
+  let tab = null;
+  try { if (st.tabId) tab = await chrome.tabs.get(st.tabId); } catch (e) { tab = null; }
+  if (tab) await chrome.tabs.update(tab.id, { url: googleSearch(item), active: true });
+  else tab = await chrome.tabs.create({ url: googleSearch(item) });
+  await hSet(Object.assign(st, { active: true, tabId: tab.id, message: 'Huntingâ€¦ ' + (st.idx + 1) + ' of ' + st.queue.length }));
+  return { ok: true, idx: st.idx, total: st.queue.length };
+}
+
+async function huntCurrent(sender) {
+  const st = await hState();
+  if (!st.active || !sender.tab || sender.tab.id !== st.tabId) return { active: false };
+  return { active: true, item: st.queue[st.idx], idx: st.idx, total: st.queue.length, found: st.found || 0, none: st.none || 0 };
+}
+
+async function huntAnswer(msg, sender) {
+  const st = await hState();
+  if (!st.active) return { error: 'The hunt is not running.' };
+  const item = st.queue[st.idx];
+  if (!item || item.id !== msg.id) return { error: 'Out of step. Reload this page.' };
+  if (msg.verdict === 'found') {
+    if (!(await saveFoundSite(item, SiteCheck.normUrl(msg.url), 'manual'))) return { error: 'Could not save to the CRM.' };
+    st.found = (st.found || 0) + 1;
+  } else if (msg.verdict === 'none') {
+    await markNoSite(item.id, 'none', 'Checked on Google: no website');
+    st.none = (st.none || 0) + 1;
+  } else if (msg.verdict === 'back') {
+    st.idx = Math.max(-1, st.idx - 2);
+  } else st.skipped = (st.skipped || 0) + 1;
+  st.idx++;
+  if (st.idx >= st.queue.length) {
+    await hSet(Object.assign(st, { active: false, message: 'All done âœ“ ' + st.found + ' websites found, ' + st.none + ' have none.' }));
+    return { done: true, found: st.found, none: st.none };
+  }
+  st.message = 'Huntingâ€¦ ' + (st.idx + 1) + ' of ' + st.queue.length;
+  await hSet(st);
+  const next = st.queue[st.idx];
+  setTimeout(() => chrome.tabs.update(sender.tab.id, { url: googleSearch(next) }).catch(() => {}), 300);
+  return { ok: true };
 }
 
 /* ================= Watchdog =================
@@ -311,6 +478,8 @@ async function openSearch(st, note) {
 async function watchdog() {
   const rv = await rState();
   if (rv.running && !reviewing) runReview();
+  const fd = await fState();
+  if (fd.running && !finding) runFind();
   const st = await batchState();
   if (!st) return;
   const now = Date.now();
@@ -318,11 +487,11 @@ async function watchdog() {
     let alive = false;
     try { alive = !!(st.tabId && await chrome.tabs.get(st.tabId)); } catch (e) { alive = false; }
     const quiet = now - Math.max(st.updated || 0, st.started || 0);
-    if (!alive) await openSearch(st, 'The Maps tab was closed — opened it again.');
-    else if (quiet > 5 * 60 * 1000) await openSearch(st, 'The page went quiet — reloading this search.');
+    if (!alive) await openSearch(st, 'The Maps tab was closed â€” opened it again.');
+    else if (quiet > 5 * 60 * 1000) await openSearch(st, 'The page went quiet â€” reloading this search.');
   } else if (st.paused && st.blockedAt && !st.retried && now - st.blockedAt > 30 * 60 * 1000) {
     await patchBatch({ running: true, paused: false, retried: true, blockedAt: null });
-    await openSearch(await batchState(), 'Trying again after the human check…');
+    await openSearch(await batchState(), 'Trying again after the human checkâ€¦');
   }
 }
 chrome.alarms.onAlarm.addListener(a => { if (a.name === 'tm_watch') watchdog().catch(() => {}); });
@@ -340,6 +509,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'enrichSave': return enrichSave(msg.lead, msg.place, msg.match, msg.reason);
       case 'reviewLoad': return reviewLoad(msg);
       case 'reviewKick': runReview(); return { ok: true };
+      case 'findLoad': return findLoad(msg);
+      case 'findKick': runFind(); return { ok: true };
+      case 'huntStart': return huntStart(msg);
+      case 'huntCurrent': return huntCurrent(sender);
+      case 'huntAnswer': return huntAnswer(msg, sender);
+      case 'huntStop': await hSet({ active: false, message: 'Stopped. Press Website hunt to carry on.' }); return { ok: true };
       default: return null;
     }
   })().then(reply, e => reply({ error: e.message }));

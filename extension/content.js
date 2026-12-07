@@ -157,14 +157,19 @@
     const leads = data[TM.LEADS_KEY] || [];
     const seen = data[TM.SEEN_KEY] || [];
     const key = TM.placeKey(item.href, place.name, place.address);
-    if (!seen.includes(key)) seen.push(key);
-    await S.set({ [TM.SEEN_KEY]: seen.slice(-50000) });
+    // only remember places we are done with for good; ones skipped because of a setting
+    // ("only without a website") or missing details are looked at again on the next run
+    const remember = async () => { if (!seen.includes(key)) seen.push(key); await S.set({ [TM.SEEN_KEY]: seen.slice(-50000) }); };
 
-    if (place.closed) return 'closed';
+    if (place.closed) { await remember(); return 'closed'; }
     const phone = TM.normPhone(place.phone);
-    if (!phone) return 'nophone';
-    if (st.onlyNoWebsite && TM.websiteStatus(place.website) === 'Has Website') return 'website';
-    if (leads.some(l => TM.normPhone(l.phone) === phone)) return 'duplicate';
+    const hasSite = TM.websiteStatus(place.website) === 'Has Website';
+    // no phone but a website: still a lead (the website review / their site has the contact details)
+    if (!phone && !hasSite) return 'nophone';
+    if (st.onlyNoWebsite && hasSite) return 'website';
+    const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+    if (phone ? leads.some(l => TM.normPhone(l.phone) === phone) : leads.some(l => l.website && host(l.website) === host(place.website))) { await remember(); return 'duplicate'; }
+    await remember();
 
     const search = st.queue && st.queue[st.idx] || document.title.replace(/ - Google Maps$/, '');
     const inArea = (search.match(/\bin\s+(.+)$/i) || [])[1];
@@ -214,7 +219,7 @@
       // (or clearly has a website, when we only want no-website businesses).
       if (link && st.mode !== 'deep') {
         const card = readCard(link);
-        if (card && card.name && (card.phone || (st.onlyNoWebsite && card.website))) {
+        if (card && card.name && (card.phone || card.website)) {
           const why = await keep(card, it, await getState());
           await bump(why ? 'skip_' + why : 'kept');
           await bump('checked');

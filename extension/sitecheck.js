@@ -187,6 +187,8 @@ var SiteCheck = (function () {
     return 'Website review: ' + r.score + '/100 ' + r.verdict + (r.issues.length ? ' — ' + r.issues.slice(0, 4).join('; ') : '');
   }
 
-  return { check, analyse, summaryLine, normUrl, SOCIAL };
+  const isListing = host => LISTING.test(String(host || '').replace(/^www\./, ''));
+  const isParked = text => PARKED.some(re => re.test(text || ''));
+  return { check, analyse, summaryLine, normUrl, SOCIAL, grab, visibleText, isListing, isParked };
 })();
 if (typeof module !== 'undefined') module.exports = SiteCheck;

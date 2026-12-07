@@ -142,6 +142,7 @@ tbody tr:hover{background:var(--hover)}
 .ws-broken{color:var(--hot)}
 tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow:inset 4px 0 0 #1877f2}tr.fb-row:hover td{background:rgba(24,119,242,.18)}
 .src-fb{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;color:#fff;background:#1877f2;border-radius:9px;padding:1px 7px;vertical-align:middle}
+.site-badge.sv-found{color:#38bdf8}.site-badge.sv-nosite{color:#a3a3a3}
 .site-badge{display:inline-block;margin-top:3px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;border:1px solid currentColor;white-space:nowrap}
 .sv-good{color:#39d98a}.sv-work{color:#ffbe0b}.sv-poor{color:#ff8a5c}.sv-broken{color:#ff5c7a}.sv-none{color:#9aa7c7}
 .rv-box{background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:12px 14px}
@@ -609,7 +610,7 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
       </select>
       <select class="filter-select" id="f-site" title="Website review result">
         <option value="">All site reviews</option><option>Broken</option><option>Poor</option><option>Needs work</option><option>Good</option>
-        <option>Listing only</option><option>Social only</option><option value="__none">Not reviewed yet</option>
+        <option>Listing only</option><option>Social only</option><option value="__none">Not reviewed yet</option><option value="__found">🔎 Found by website search</option><option value="__nosite">✔ Checked: no website</option>
       </select>
       <select class="filter-select" id="f-src" title="Where the lead came from">
         <option value="">All sources</option><option>Facebook</option><option>Google Maps</option><option>Instagram</option><option>Manual</option>
@@ -1262,7 +1263,8 @@ function fillTpl(tpl,lead){return (tpl||'').replaceAll('{business_name}',lead.bu
 const scoreClass=s=>({Hot:'hot',Warm:'warm',Cold:'cold'}[s]||'warm');
 /* Website review (filled by the Lead Grabber) */
 const svClass=v=>({'Good':'sv-good','Needs work':'sv-work','Poor':'sv-poor','Broken':'sv-broken'}[v]||'sv-none');
-function siteBadge(l){if(!l.site_verdict)return '';const r=l.site_review||{};return '<br><span class="site-badge '+svClass(l.site_verdict)+'" title="'+esc((r.issues||[]).join(' · '))+'">'+(l.site_score!=null?l.site_score+' · ':'')+esc(l.site_verdict)+'</span>';}
+function searchBadge(l){const s=l.site_search||'';if(s.startsWith('found'))return '<br><span class="site-badge sv-found" title="Their listing showed no website; this one was found by the website search">🔎 found by search</span>';if(s==='none')return '<br><span class="site-badge sv-nosite" title="Checked on Google: no website">✔ checked: no site</span>';return '';}
+function siteBadge(l){if(!l.site_verdict)return searchBadge(l);const r=l.site_review||{};return searchBadge(l)+'<br><span class="site-badge '+svClass(l.site_verdict)+'" title="'+esc((r.issues||[]).join(' · '))+'">'+(l.site_score!=null?l.site_score+' · ':'')+esc(l.site_verdict)+'</span>';}
 /* Suggested offer + call script for this lead (pitch.js, same as the phone app) */
 function pitchHtml(l){
   if(typeof TMPitch==='undefined')return '';
@@ -1560,6 +1562,8 @@ function getFiltered(){
     if(fsc&&l.lead_score!==fsc)return false;
     if(fsr&&(l.source||'Manual')!==fsr)return false;
     if(fsv==='__none'){if(!l.website||l.site_checked_at)return false;}
+    else if(fsv==='__found'){if(!String(l.site_search||'').startsWith('found'))return false;}
+    else if(fsv==='__nosite'){if(l.site_search!=='none')return false;}
     else if(fsv&&l.site_verdict!==fsv)return false;
     return true;
   });

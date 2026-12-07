@@ -118,6 +118,29 @@
   <div id="rv-counts" class="tiny"></div>
 </section>
 
+<!-- FIND MISSING WEBSITES -->
+<section id="find" class="card">
+  <h2>Find missing websites</h2>
+  <p class="hint">Some businesses have a working website that their Google Maps or Facebook listing doesn't show. Found websites are saved on the lead and reviewed straight away.</p>
+  <div id="fd-counts" class="tiny">Loading…</div>
+  <p class="hint"><b>1. Automatic:</b> tries their email's web address and addresses made from their name (petesplumbing.co.za…). A site only counts if it shows their phone number, or their name and town. Runs in the background.</p>
+  <div class="row buttons">
+    <button id="fd-start" class="btn primary">🔎 Auto-find websites</button>
+    <button id="fd-pause" class="btn hidden">⏸ Pause</button>
+    <button id="fd-resume" class="btn hidden">▶ Resume</button>
+  </div>
+  <label class="check"><input id="fd-again" type="checkbox"> Also try again for leads the automatic search found nothing for</label>
+  <label class="check"><input id="fd-auto" type="checkbox" checked> Also search automatically for new leads that arrive without a website</label>
+  <div id="fd-job" class="msg"></div>
+  <div class="bar"><div id="fd-bar"></div></div>
+  <p class="hint"><b>2. Website hunt on Google:</b> opens a Google search for one lead at a time. Press <b>✓ This is them</b> on their website, or <b>No website</b>, and it moves to the next. Keys: 1-9, N, S, B.</p>
+  <div class="row buttons">
+    <button id="hn-start" class="btn primary">🕵️ Website hunt</button>
+    <button id="hn-resume" class="btn hidden">▶ Carry on hunt</button>
+  </div>
+  <div id="hn-job" class="msg"></div>
+</section>
+
 <!-- COLLECTED -->
 <section class="card">
   <h2>Collected leads</h2>

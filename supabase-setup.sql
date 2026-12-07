@@ -181,3 +181,7 @@ create or replace function public.tm_touch_updated_at() returns trigger language
 begin new.updated_at := now(); return new; end $$;
 drop trigger if exists leads_touch_updated_at on public.leads;
 create trigger leads_touch_updated_at before update on public.leads for each row execute function public.tm_touch_updated_at();
+
+-- Website search (Lead Grabber 2.7): did we look for a website the Maps/Facebook listing did not show?
+-- site_search: found:email | found:phone | found:name | found:manual | none-auto (auto search found nothing) | none (checked by hand: no website)
+alter table public.leads add column if not exists site_search text, add column if not exists site_search_at timestamptz;
