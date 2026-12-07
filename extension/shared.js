@@ -45,14 +45,18 @@ var TM = (function () {
     if (lead.address) bits.push('Address: ' + lead.address);
     if (lead.maps_url) bits.push('Maps: ' + lead.maps_url);
     if (lead.search) bits.push('Found via: ' + lead.search);
+    if (lead.contact_person) bits.unshift('Contact person: ' + lead.contact_person);
     if (lead.other_phones && lead.other_phones.length) bits.push('Other numbers: ' + lead.other_phones.join(', '));
-    if (lead.post_text) bits.push('Their advert: ' + lead.post_text);
+    if (lead.emails && lead.emails.length) bits.push('Email: ' + lead.emails.join(', '));
+    if (lead.contact_url) bits.push('Facebook profile: ' + lead.contact_url);
+    if (lead.socials && lead.socials.length) bits.push('Social: ' + lead.socials.join(' '));
+    if (lead.post_text) bits.push('What they do (their advert):\n' + lead.post_text);
     return {
       business_name: lead.name,
       industry: lead.category || null,
       location: lead.area || null,
       phone: phone || null,
-      whatsapp: isMobile(phone) ? phone : null,
+      whatsapp: (lead.whatsapp && normPhone(lead.whatsapp)) || (isMobile(phone) ? phone : null),
       website: lead.website || null,
       website_status: websiteStatus(lead.website),
       lead_score: lead.score || leadScore(lead),

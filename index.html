@@ -140,6 +140,8 @@ tbody tr:hover{background:var(--hover)}
 .ws-social{color:var(--warm)}
 .ws-has{color:var(--muted)}
 .ws-broken{color:var(--hot)}
+tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow:inset 4px 0 0 #1877f2}tr.fb-row:hover td{background:rgba(24,119,242,.18)}
+.src-fb{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;color:#fff;background:#1877f2;border-radius:9px;padding:1px 7px;vertical-align:middle}
 .site-badge{display:inline-block;margin-top:3px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;border:1px solid currentColor;white-space:nowrap}
 .sv-good{color:#39d98a}.sv-work{color:#ffbe0b}.sv-poor{color:#ff8a5c}.sv-broken{color:#ff5c7a}.sv-none{color:#9aa7c7}
 .rv-box{background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:12px 14px}
@@ -608,6 +610,9 @@ tbody tr:hover{background:var(--hover)}
       <select class="filter-select" id="f-site" title="Website review result">
         <option value="">All site reviews</option><option>Broken</option><option>Poor</option><option>Needs work</option><option>Good</option>
         <option>Listing only</option><option>Social only</option><option value="__none">Not reviewed yet</option>
+      </select>
+      <select class="filter-select" id="f-src" title="Where the lead came from">
+        <option value="">All sources</option><option>Facebook</option><option>Google Maps</option><option>Instagram</option><option>Manual</option>
       </select>
       <select class="filter-select" id="f-score">
         <option value="">All scores</option><option>Hot</option><option>Warm</option><option>Cold</option>
@@ -1545,7 +1550,7 @@ function refreshFilters(){
 
 function getFiltered(){
   const q=($('#search')?.value||'').toLowerCase();
-  const fi=$('#f-industry')?.value,fc=$('#f-city')?.value,fs=$('#f-status')?.value,fw=$('#f-ws')?.value,fsc=$('#f-score')?.value,fsv=$('#f-site')?.value;
+  const fi=$('#f-industry')?.value,fc=$('#f-city')?.value,fs=$('#f-status')?.value,fw=$('#f-ws')?.value,fsc=$('#f-score')?.value,fsv=$('#f-site')?.value,fsr=$('#f-src')?.value;
   return LEADS.filter(l=>{
     if(q){const h=(l.business_name+' '+(l.phone||'')+' '+(l.location||'')+' '+(l.industry||'')).toLowerCase();if(!h.includes(q))return false;}
     if(fi&&l.industry!==fi)return false;
@@ -1553,6 +1558,7 @@ function getFiltered(){
     if(fs&&l.status!==fs)return false;
     if(fw&&l.website_status!==fw)return false;
     if(fsc&&l.lead_score!==fsc)return false;
+    if(fsr&&(l.source||'Manual')!==fsr)return false;
     if(fsv==='__none'){if(!l.website||l.site_checked_at)return false;}
     else if(fsv&&l.site_verdict!==fsv)return false;
     return true;
@@ -1563,9 +1569,9 @@ function renderTable(){
   const rows=getFiltered();
   const empty=$('#leads-empty');if(empty)empty.classList.toggle('hidden',rows.length>0);
   const tbody=$('#leads-tbody');if(!tbody)return;
-  tbody.innerHTML=rows.map(l=>'<tr>'+
+  tbody.innerHTML=rows.map(l=>'<tr'+(l.source==='Facebook'?' class="fb-row" title="Lead from Facebook"':'')+'>'+
     '<td><input type="checkbox" class="cb row-cb" data-id="'+l.id+'" '+(selectedIds.has(l.id)?'checked':'')+' /></td>'+
-    '<td><div class="biz-name">'+esc(l.business_name)+'</div><div class="biz-loc">'+esc(l.location||'—')+'</div></td>'+
+    '<td><div class="biz-name">'+esc(l.business_name)+(l.source==='Facebook'?'<span class="src-fb">f Facebook</span>':'')+'</div><div class="biz-loc">'+esc(l.location||'—')+'</div></td>'+
     '<td>'+esc(l.industry||'—')+'</td>'+
     '<td style="font-family:monospace;font-size:12.5px">'+esc(l.phone||l.whatsapp||'—')+'</td>'+
     '<td><span class="ws-badge '+wsClass(l.website_status)+'">'+esc(l.website_status)+'</span>'+siteBadge(l)+(l.website?'<br><a href="'+esc(l.website)+'" target="_blank" rel="noopener" style="font-size:11px;color:var(--accent);text-decoration:none">↗ visit</a>':'')+'</td>'+
@@ -1855,7 +1861,7 @@ $$('.nav-btn[data-view]').forEach(btn=>{
   };
 });
 
-['#search','#f-industry','#f-city','#f-status','#f-ws','#f-score','#f-site'].forEach(s=>{
+['#search','#f-industry','#f-city','#f-status','#f-ws','#f-score','#f-site','#f-src'].forEach(s=>{
   const el=$(s);if(el)el.addEventListener(s==='#search'?'input':'change',renderTable);
 });
 

@@ -1,17 +1,16 @@
 /* Facebook group finder.
-   While YOU scroll a Facebook group, this reads the posts already on your screen,
-   picks out the ones that advertise a business with a phone/WhatsApp number,
-   and puts a small "Save" bar under each one. Nothing is clicked, scrolled,
-   opened or downloaded for you, and no extra requests go to Facebook,
-   so to Facebook it looks exactly like you browsing normally. */
+   While YOU scroll a Facebook group, this reads each post as it appears and logs
+   every advert that has contact details: the person who posted, the business,
+   what they do (the advert text) and all their numbers / WhatsApp / email / website.
+   It never scrolls, opens profiles or sends anything to Facebook. The only thing it
+   may do for you is tap "See more" on a post that is on your screen, like a reader would,
+   so numbers hidden in long posts are not missed (can be switched off). */
 (function () {
   if (window.__tmFb) return;
   window.__tmFb = true;
 
   const S = chrome.storage.local;
-  const ON_KEY = 'tm_fb_on';
-  const AUTO_KEY = 'tm_fb_autosend';
-  const PHONE_RE = /(?:\+|00)?27[\s.\-()]*\d{2}[\s.\-()]*\d{3}[\s.\-()]*\d{4}|\b0[\s.\-()]*[1-8]\d[\s.\-()]*\d{3}[\s.\-()]*\d{4}\b/g;
+  const K = { on: 'tm_fb_on', send: 'tm_fb_autosend', log: 'tm_fb_autolog', more: 'tm_fb_seemore', book: 'tm_fb_log' };
   const SOCIAL = /facebook\.com|fb\.com|fb\.me|instagram\.com|wa\.me|whatsapp\.com|messenger\.com|m\.me|tiktok\.com|linktr\.ee|youtube\.com|youtu\.be/i;
 
   /* Industry guess from the words in the advert. First match wins, so specific trades come first. */
@@ -37,25 +36,35 @@
     ['Education & Tutoring', /tutor|lessons|school|creche|daycare|driving school|training course/i],
     ['Legal & Financial', /attorney|lawyer|accountant|bookkeep|tax|sars|insurance|loan|credit/i],
     ['Property', /property|estate agent|rental|to let|for rent|accommodation|guest ?house|b&b/i],
-    ['IT & Phones', /laptop|computer|phone repair|cellphone|it support|cctv|wifi|internet/i],
+    ['IT & Phones', /laptop|computer|phone repair|cellphone|it support|wifi|internet/i],
     ['Printing & Signage', /print|signage|branding|embroider|t-?shirt/i],
     ['Furniture & Home', /furniture|kitchen|cupboard|blinds|curtain|carpentry|upholstery/i],
     ['Retail', /shop|store|wholesale|stock available|supplier/i]
   ];
 
-  let on = true, autoSend = false;
-  let saved = new Set();   // phone numbers already in the extension's list
-  let found = 0;
+  let on = true, autoSend = false, autoLog = true, seeMore = true;
+  let saved = new Set();   // phones / emails already in the extension's list
+  let found = 0, loggedNow = 0;
   let panel, timer, lastUrl = location.href;
 
   const isGroup = () => /\/groups\//.test(location.pathname);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  function keysOfLead(l) {
+    const k = [];
+    const p = TM.normPhone(l.phone); if (p) k.push(p);
+    (l.other_phones || []).forEach(x => k.push(TM.normPhone(x)));
+    (l.emails || []).forEach(e => k.push(String(e).toLowerCase()));
+    return k.filter(Boolean);
+  }
+
   async function loadState() {
-    const d = await S.get([ON_KEY, AUTO_KEY, TM.LEADS_KEY]);
-    on = d[ON_KEY] !== false;
-    autoSend = d[AUTO_KEY] === true;
-    saved = new Set((d[TM.LEADS_KEY] || []).map(l => TM.normPhone(l.phone)).filter(Boolean));
+    const d = await S.get([K.on, K.send, K.log, K.more, TM.LEADS_KEY, K.book]);
+    on = d[K.on] !== false;
+    autoSend = d[K.send] === true;
+    autoLog = d[K.log] !== false;
+    seeMore = d[K.more] !== false;
+    saved = new Set([...(d[TM.LEADS_KEY] || []), ...(d[K.book] || [])].flatMap(keysOfLead));
   }
 
   /* ---------- reading a post ---------- */
@@ -99,20 +108,37 @@
 
   /* A business name written in the advert, e.g. "Sipho's Plumbing" or "ABC Builders (Pty) Ltd". */
   function nameFromText(text) {
-    const m = text.match(/\b([A-Z][\w'&]*(?:[ \t]+[A-Z&][\w'&]*){0,4}[ \t]+(?:\(Pty\)[ \t]*Ltd|Pty[ \t]*Ltd|Holdings|Enterprises?|Trading|Solutions|Services|Construction|Plumbing|Electrical|Projects|Group|Studios?|Salon|Cleaning|Catering|Motors|Logistics))\b/);
+    text = plain(text);
+    // a short ALL-CAPS first line is usually the business name: "NOMSA'S CAKES 🎂"
+    const line = (text.split('\n').map(s => s.trim()).find(Boolean) || '').replace(/[^\p{L}\p{N}'&().\- ]/gu, ' ').replace(/\s+/g, ' ').trim();
+    // the run of ALL-CAPS words at the start of the advert
+    const caps = [];
+    for (const w of line.split(' ')) { if (/\p{L}/u.test(w) && w === w.toUpperCase() && !/^\d/.test(w)) caps.push(w); else break; }
+    const first = caps.join(' ').slice(0, 40).trim();
+    const notName = /^(HELLO|HI|HEY|GOOD (MORNING|DAY|AFTERNOON|EVENING)|ATTENTION|NOTICE|URGENT|FOR SALE|SPECIALS?|PROMO(TION)?|WANTED|NEW|SALE|HIRING|DM|INBOX|CALL|WHATSAPP|AVAILABLE|OPEN)\b/;
+    if (first.length >= 4 && /\p{Lu}{2}/u.test(first) && !notName.test(first))
+      return first.toLowerCase().replace(/(^|[\s(&-])\p{L}/gu, c => c.toUpperCase()).replace(/\b(Pty|Ltd|Cc)\b/gi, w => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    const m = text.match(/\b([A-Z][\w'&]*(?:[ \t]+[A-Z&][\w'&]*){0,4}[ \t]+(?:\(Pty\)[ \t]*Ltd|Pty[ \t]*Ltd|Holdings|Enterprises?|Trading|Solutions|Services|Construction|Plumbing|Electrical|Projects|Group|Studios?|Salon|Cleaning|Catering|Motors|Logistics|Designs?|Beauty|Hair|Bakery|Kitchens?|Repairs?|Transport|Security|Supplies|Auto|Spares))\b/);
     return m ? m[1].replace(/\s+/g, ' ').trim() : '';
   }
 
-  function readPost(art) {
-    // the poster: first link with a name in the post's header
-    const head = art.querySelector('h2, h3, h4, strong');
-    const who = head ? head.innerText.split('\n')[0].trim() : '';
-    let whoUrl = '';
-    const whoLink = head && (head.closest('a') || head.querySelector('a'));
-    if (whoLink) whoUrl = decodeLink(whoLink.getAttribute('href')).split('?')[0];
+  /* Adverts often write numbers in fancy ways: 𝟎𝟕𝟐 (bold letters), 0️⃣7️⃣2️⃣ (emoji),
+     O72 (letter O), 072-345-6789, 072 34 56 789, +27 (0)72 345 6789 … Make them plain first. */
+  function plain(t) {
+    return String(t || '').normalize('NFKC')
+      .replace(/[️⃣​-‍⁠]/g, '')
+      .replace(/(?<![A-Za-z])[Oo](?=[\s.\-]?\d{2})/g, '0');
+  }
+  // 0 + 9 digits, or 27 + 9 digits, with any spaces / dots / dashes / brackets between digits
+  const PHONE_RE = /(?<![\d+])(?:\+\s?|00)?(?:27|0)(?:[\s.\-–—()\/]{0,3}\d){9}(?![\s.\-]?\d)/g;
+  const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 
-    // the post text, without the comments under it
-    // (read from the page itself so line breaks survive, then cut out the comments and our bar)
+  function phonesIn(text) {
+    return (plain(text).match(PHONE_RE) || []).map(TM.normPhone).filter(p => /^0[1-8]\d{8}$/.test(p));
+  }
+
+  function postText(art, who) {
+    // read from the page itself so line breaks survive, then cut out the comments and our bar
     let text = art.innerText || '';
     art.querySelectorAll('[role="article"], .tm-fb-bar, form, [role="textbox"]').forEach(x => {
       const t = x.innerText;
@@ -120,21 +146,51 @@
     });
     text = text.replace(/\n{2,}/g, '\n').trim();
     if (who && text.startsWith(who)) text = text.slice(who.length).trim();
+    return text;
+  }
+
+  // Facebook's own words around a post that are not part of the advert
+  const CHROME_LINES = /^(like|comment|share|send|reply|follow|join|see more|see less|see translation|write a comment.*|most relevant|all comments|top fan|admin|moderator|author|\d+[smhdw]|\d+\s*(comments?|shares?|reactions?)|just now|yesterday.*|·|…|\.\.\.|edited)$/i;
+
+  function describe(text) {
+    return text.split('\n').map(s => s.trim()).filter(s => s && !CHROME_LINES.test(s)).join('\n').slice(0, 1200);
+  }
+
+  function readPost(art) {
+    // the poster: first name in the post's header
+    const head = art.querySelector('h2, h3, h4, strong');
+    const who = head ? head.innerText.split('\n')[0].trim() : '';
+    let whoUrl = '';
+    const whoLink = head && (head.closest('a') || head.querySelector('a'));
+    if (whoLink) whoUrl = decodeLink(whoLink.getAttribute('href')).split('?')[0];
+
+    const text = postText(art, who);
+    const desc = describe(text);
 
     // links in the post itself, not in the comments under it
-    const links = [...art.querySelectorAll('a[href]')].filter(a => { const c = a.closest('[role="article"]'); return !c || c === art; }).map(a => decodeLink(a.getAttribute('href'))).filter(Boolean);
-    const wa = links.map(u => (u.match(/wa\.me\/\+?(\d{9,12})|api\.whatsapp\.com\/send\?phone=\+?(\d{9,12})/) || []).slice(1).find(Boolean)).find(Boolean);
-    const phones = [...new Set([...(text.match(PHONE_RE) || []), ...(wa ? [wa] : [])].map(TM.normPhone).filter(p => /^0\d{9}$/.test(p)))];
+    const links = [...art.querySelectorAll('a[href]')].filter(a => { const c = a.closest('[role="article"]'); return !c || c === art; })
+      .map(a => decodeLink(a.getAttribute('href'))).filter(Boolean);
+    const waLinks = links.map(u => (u.match(/wa\.me\/\+?(\d{9,12})|whatsapp\.com\/send\/?\?phone=\+?(\d{9,12})/) || []).slice(1).find(Boolean)).filter(Boolean);
+    const telLinks = links.filter(u => /^tel:/i.test(u)).map(u => u.slice(4));
+    const phones = [...new Set([...phonesIn(text), ...waLinks.map(TM.normPhone), ...telLinks.map(TM.normPhone)].filter(p => /^0[1-8]\d{8}$/.test(p)))];
+    const emails = [...new Set([...(plain(text).match(EMAIL_RE) || []), ...links.filter(u => /^mailto:/i.test(u)).map(u => u.slice(7).split('?')[0])]
+      .map(e => e.toLowerCase()))];
     const website = links.find(u => /^https?:/.test(u) && !SOCIAL.test(u)) || '';
+    const socials = [...new Set(links.filter(u => /instagram\.com|tiktok\.com|linktr\.ee/i.test(u)).map(u => u.split('?')[0]))];
     const postUrl = (links.find(u => /\/groups\/[^/]+\/(posts|permalink)\/\d+|story_fbid=|\/posts\/\d+/.test(u)) || '').split('?')[0];
-    const mobile = phones.find(TM.isMobile);
+    const whatsapp = TM.normPhone(waLinks[0] || '') || phones.find(TM.isMobile) || '';
+    const phone = phones.find(TM.isMobile) || phones[0] || '';
     return {
-      who, whoUrl, text, phones, phone: mobile || phones[0] || '', website, postUrl,
-      name: nameFromText(text) || who,
+      who, whoUrl, text, desc, phones, phone, whatsapp, emails, website, socials, postUrl,
+      business: nameFromText(text),
       industry: guessIndustry(text),
-      area: guessArea(text) || guessArea(groupName())
+      area: guessArea(text) || guessArea(groupName()),
+      hasContact: !!(phone || emails.length)
     };
   }
+
+  const keysOf = p => [...p.phones, ...p.emails].filter(Boolean);
+  const isSaved = p => keysOf(p).some(k => saved.has(k));
 
   /* Top-level posts only (comments are articles inside articles). */
   function posts() {
@@ -144,34 +200,65 @@
     return [...document.querySelectorAll('[role="article"]')].filter(a => !a.parentElement.closest('[role="article"]'));
   }
 
+  /* ---------- "See more" on long posts ---------- */
+  function seeMoreButton(art) {
+    return [...art.querySelectorAll('[role="button"], span, div')].find(b => {
+      if (b.children.length > 1) return false;
+      const t = (b.innerText || '').trim();
+      if (!/^(…\s*)?(see more|sien meer|bona okwengeziwe)$/i.test(t)) return false;
+      const c = b.closest('[role="article"]');
+      return !c || c === art;   // not in a comment
+    });
+  }
+  const inView = el => { const r = el.getBoundingClientRect(); return r.bottom > -100 && r.top < innerHeight + 300; };
+  let opening = false;
+  function openNextSeeMore(list) {
+    if (!seeMore || opening) return;
+    const art = list.find(a => !a.dataset.tmMore && inView(a) && seeMoreButton(a));
+    if (!art) return;
+    opening = true;
+    art.dataset.tmMore = '1';
+    // a short, uneven pause, like a person reading
+    setTimeout(() => {
+      try { const b = seeMoreButton(art); if (b) b.click(); } catch (e) {}
+      opening = false;
+      schedule();
+    }, 350 + Math.random() * 650);
+  }
+
   /* ---------- the bar under each advert ---------- */
   function barHtml(p, done) {
-    const bits = [p.phone, p.industry, p.area].filter(Boolean).map(esc).join(' · ');
-    return '<span class="tm-fb-logo">TM</span><span class="tm-fb-info"><b>' + esc(p.name || 'Unknown') + '</b> ' + bits +
-      (p.website ? ' · 🌐 has site' : ' · no website') + '</span>' +
-      (done ? '<span class="tm-fb-done">In your list ✓</span>' : '<button class="tm-fb-save">Save lead</button>');
+    const line = (icon, v) => v ? '<span class="tm-fb-kv">' + icon + ' ' + esc(v) + '</span>' : '';
+    return '<div class="tm-fb-row"><span class="tm-fb-logo">TM</span>' +
+      line('👤', p.who) + line('🏢', p.business) + line('🏷️', p.industry) + line('📍', p.area) +
+      (done ? '<span class="tm-fb-done">Logged ✓</span>' : '<button class="tm-fb-save">Save lead</button>') + '</div>' +
+      '<div class="tm-fb-row">' + line('📞', p.phones.join(', ')) + line('💬', p.whatsapp ? 'WhatsApp ' + p.whatsapp : '') +
+      line('✉️', p.emails.join(', ')) + line('🌐', p.website || 'no website') + '</div>';
   }
 
   function scan() {
     if (!on || !isGroup()) { clearBars(); return; }
+    const list = posts();
     let count = 0;
-    for (const art of posts()) {
-      if (art.dataset.tmFb === 'none') continue;
+    const toLog = [];
+    for (const art of list) {
+      if (art.dataset.tmFb === 'none' && !(seeMore && seeMoreButton(art))) continue;
       const p = readPost(art);
-      if (!p.phone) {
-        // short posts may still be loading; only give up once there is real text
-        if (p.text.length > 40) art.dataset.tmFb = 'none';
+      // wait for "See more" to open before deciding / logging
+      const waiting = seeMore && !art.dataset.tmMore && seeMoreButton(art);
+      if (!p.hasContact) {
+        if (!waiting && p.text.length > 40) art.dataset.tmFb = 'none';
         continue;
       }
       count++;
-      const done = saved.has(p.phone);
-      let bar = art.querySelector(':scope .tm-fb-bar');
+      const done = isSaved(p);
+      let bar = art.querySelector(':scope > .tm-fb-bar');
       if (!bar) {
         bar = document.createElement('div');
         bar.className = 'tm-fb-bar';
         art.appendChild(bar);
       }
-      const sig = p.phone + '|' + done + '|' + p.name;
+      const sig = keysOf(p).join(',') + '|' + done + '|' + p.who + '|' + p.business + '|' + p.website;
       if (bar.dataset.sig !== sig) {
         bar.dataset.sig = sig;
         bar.innerHTML = barHtml(p, done);
@@ -179,8 +266,11 @@
         if (btn) btn.onclick = e => { e.preventDefault(); e.stopPropagation(); saveLeads([readPost(art)]); };
       }
       art.dataset.tmFb = 'ad';
+      if (autoLog && !done && !waiting) toLog.push(p);
     }
     found = count;
+    if (toLog.length) saveLeads(toLog, true);
+    openNextSeeMore(list);
     renderPanel();
   }
 
@@ -191,43 +281,75 @@
     if (panel && isGroup()) renderPanel();
   }
 
-  /* ---------- saving ---------- */
-  async function saveLeads(list) {
-    const all = (await S.get(TM.LEADS_KEY))[TM.LEADS_KEY] || [];
-    const have = new Set(all.map(l => TM.normPhone(l.phone)).filter(Boolean));
+  /* ---------- saving (the leads list) + the Facebook log (for CSV export) ---------- */
+  let saving = Promise.resolve();
+  function saveLeads(list, quiet) {
+    saving = saving.then(() => doSave(list, quiet)).catch(e => console.warn('TM save', e));
+    return saving;
+  }
+  async function doSave(list, quiet) {
+    const d = await S.get([TM.LEADS_KEY, K.book]);
+    const all = d[TM.LEADS_KEY] || [];
+    const book = d[K.book] || [];
     const g = groupName();
     let added = 0;
     for (const p of list) {
-      if (!p.phone || have.has(p.phone)) continue;
-      have.add(p.phone);
-      all.unshift({
-        key: 'fbg:' + p.phone,
-        name: p.name || 'Facebook advertiser',
+      const keys = keysOf(p);
+      if (!keys.length || keys.some(k => saved.has(k))) continue;
+      keys.forEach(k => saved.add(k));
+      const rec = {
+        key: 'fbg:' + keys[0],
+        name: p.business || p.who || 'Facebook advertiser',
+        contact_person: p.who,
+        contact_url: p.whoUrl,
         phone: p.phone,
+        whatsapp: p.whatsapp,
+        other_phones: p.phones.filter(x => x !== p.phone),
+        emails: p.emails,
         category: p.industry,
         area: p.area,
-        website: p.website || p.whoUrl || '',
+        website: p.website || '',
+        socials: p.socials,
         maps_url: '', address: '',
+        group: g,
+        post_url: p.postUrl,
         search: 'Facebook group: ' + g + (p.postUrl ? ' · ' + p.postUrl : ''),
-        post_text: p.text.slice(0, 600),
-        other_phones: p.phones.filter(x => x !== p.phone),
+        post_text: p.desc,
         // advertising but no proper website = a hot lead for a website
         score: p.website ? 'Warm' : 'Hot',
         found_at: new Date().toISOString(), sent: false, source: 'Facebook'
-      });
+      };
+      all.unshift(rec);
+      book.unshift(rec);
       added++;
     }
-    await S.set({ [TM.LEADS_KEY]: all });
-    saved = have;
-    toast(added ? added + ' lead' + (added > 1 ? 's' : '') + ' saved' + (autoSend ? ', sending to CRM…' : '') : 'Already in your list');
-    if (added && autoSend) { try { await chrome.runtime.sendMessage({ cmd: 'send' }); } catch (e) {} }
-    scan();
+    if (!added) { if (!quiet) toast('Already logged'); return; }
+    if (book.length > 3000) book.length = 3000;
+    await S.set({ [TM.LEADS_KEY]: all, [K.book]: book });
+    loggedNow += added;
+    toast(added + ' advert' + (added > 1 ? 's' : '') + ' logged' + (autoSend ? ', sending to CRM…' : ''));
+    if (autoSend) { try { await chrome.runtime.sendMessage({ cmd: 'send' }); } catch (e) {} }
+    schedule();
   }
 
   async function saveAllOnScreen() {
-    const list = posts().filter(a => a.dataset.tmFb === 'ad').map(readPost).filter(p => p.phone && !saved.has(p.phone));
+    const list = posts().filter(a => a.dataset.tmFb === 'ad').map(readPost).filter(p => p.hasContact && !isSaved(p));
     if (!list.length) return toast('Nothing new on screen. Scroll down for more posts.');
     saveLeads(list);
+  }
+
+  async function exportCsv() {
+    const book = (await S.get(K.book))[K.book] || [];
+    if (!book.length) return toast('Nothing logged yet');
+    const cols = [['Found', r => r.found_at], ['Group', r => r.group], ['Posted by', r => r.contact_person], ['Business', r => r.name],
+      ['What they do', r => r.post_text], ['Phone', r => r.phone], ['WhatsApp', r => r.whatsapp], ['Other numbers', r => (r.other_phones || []).join(' ')],
+      ['Email', r => (r.emails || []).join(' ')], ['Website', r => r.website], ['Industry', r => r.category], ['Area', r => r.area],
+      ['Facebook profile', r => r.contact_url], ['Post link', r => r.post_url], ['Sent to CRM', r => r.sent ? 'yes' : '']];
+    const csv = [cols.map(c => c[0]).join(',')].concat(book.map(r => cols.map(c => TM.csvEscape(c[1](r))).join(','))).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+    a.download = 'facebook-adverts-' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.documentElement.appendChild(a); a.click(); a.remove();
   }
 
   /* ---------- floating panel ---------- */
@@ -240,34 +362,48 @@
       if (!b) return;
       const act = b.dataset.act;
       if (act === 'all') saveAllOnScreen();
+      if (act === 'csv') exportCsv();
       if (act === 'send') { try { await chrome.runtime.sendMessage({ cmd: 'send' }); toast('Sending to CRM…'); } catch (er) { toast('Open the extension once, then try again'); } }
       if (act === 'min') { panel.classList.toggle('tm-min'); }
-      if (act === 'off') { on = !on; await S.set({ [ON_KEY]: on }); on ? scan() : clearBars(); renderPanel(); }
+      if (act === 'off') { on = !on; await S.set({ [K.on]: on }); on ? scan() : clearBars(); renderPanel(); }
     });
     panel.addEventListener('change', async e => {
-      if (e.target.id === 'tm-fb-auto') { autoSend = e.target.checked; await S.set({ [AUTO_KEY]: autoSend }); }
+      const t = e.target;
+      if (t.id === 'tm-fb-auto') { autoSend = t.checked; await S.set({ [K.send]: autoSend }); }
+      if (t.id === 'tm-fb-log') { autoLog = t.checked; await S.set({ [K.log]: autoLog }); schedule(); }
+      if (t.id === 'tm-fb-more') { seeMore = t.checked; await S.set({ [K.more]: seeMore }); schedule(); }
     });
   }
 
+  let panelBusy = false;
   async function renderPanel() {
     if (!panel) buildPanel();
     panel.style.display = isGroup() ? '' : 'none';
-    if (!isGroup()) return;
-    const leads = (await S.get(TM.LEADS_KEY))[TM.LEADS_KEY] || [];
-    const unsent = leads.filter(l => !l.sent).length;
-    const fromFb = leads.filter(l => String(l.key || '').startsWith('fbg:')).length;
-    panel.innerHTML =
-      '<div class="tm-fb-top"><b>TM Lead Finder</b><span>' +
-      '<button data-act="off" title="Turn on/off">' + (on ? '⏸' : '▶') + '</button>' +
-      '<button data-act="min" title="Make small">–</button></span></div>' +
-      (on
-        ? '<div class="tm-fb-body"><div>📢 <b>' + found + '</b> adverts with a number on screen</div>' +
-          '<div class="tm-fb-muted">' + fromFb + ' saved from Facebook · ' + unsent + ' not sent to CRM yet</div>' +
-          '<button data-act="all" class="tm-fb-main">Save all on screen</button>' +
-          '<button data-act="send">Send to CRM</button>' +
-          '<label><input type="checkbox" id="tm-fb-auto"' + (autoSend ? ' checked' : '') + '> Send to CRM as I save</label>' +
-          '<div class="tm-fb-muted">Scroll the group yourself. Tap “See more” on long posts if the number is hidden.</div></div>'
-        : '<div class="tm-fb-body tm-fb-muted">Paused. Press ▶ to find adverts again.</div>');
+    if (!isGroup() || panelBusy) return;
+    panelBusy = true;
+    try {
+      const d = await S.get([TM.LEADS_KEY, K.book]);
+      const unsent = (d[TM.LEADS_KEY] || []).filter(l => !l.sent).length;
+      const book = d[K.book] || [];
+      const last = book.slice(0, 4).map(r => '<li><b>' + esc(r.name) + '</b> ' + esc(r.phone || (r.emails || [])[0] || '') + '</li>').join('');
+      const box = (id, v, label) => '<label><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + '> ' + label + '</label>';
+      panel.innerHTML =
+        '<div class="tm-fb-top"><b>TM Lead Finder</b><span>' +
+        '<button data-act="off" title="Pause / start">' + (on ? '⏸' : '▶') + '</button>' +
+        '<button data-act="min" title="Make small">–</button></span></div>' +
+        (on
+          ? '<div class="tm-fb-body">' +
+            '<div class="tm-fb-big"><b>' + loggedNow + '</b> logged now · <b>' + book.length + '</b> in log</div>' +
+            '<div class="tm-fb-muted">📢 ' + found + ' adverts with contacts on the page · ' + unsent + ' not sent to CRM</div>' +
+            (last ? '<ul class="tm-fb-last">' + last + '</ul>' : '') +
+            box('tm-fb-log', autoLog, 'Log adverts automatically as I scroll') +
+            box('tm-fb-more', seeMore, 'Open “See more” on long posts') +
+            box('tm-fb-auto', autoSend, 'Send to CRM as I log') +
+            (autoLog ? '' : '<button data-act="all" class="tm-fb-main">Save all on page</button>') +
+            '<div class="tm-fb-btns"><button data-act="send">Send to CRM</button><button data-act="csv">Download log (CSV)</button></div>' +
+            '<div class="tm-fb-muted">Just scroll the group at a normal pace.</div></div>'
+          : '<div class="tm-fb-body tm-fb-muted">Paused. Press ▶ to start logging again.</div>');
+    } finally { panelBusy = false; }
   }
 
   let toastTimer;
@@ -277,24 +413,30 @@
     el.textContent = t;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
   }
 
   function css() {
     const st = document.createElement('style');
     st.textContent = `
-.tm-fb-bar{display:flex;align-items:center;gap:8px;margin:6px 12px 10px;padding:7px 10px;border-radius:10px;background:#0f2540;color:#e8f0ff;font:13px/1.35 system-ui,sans-serif;border:1px solid #2b6cb0}
-.tm-fb-logo{background:#3b82f6;color:#fff;font-weight:700;border-radius:6px;padding:2px 6px;font-size:11px}
-.tm-fb-info{flex:1;min-width:0}
-.tm-fb-save,#tm-fb-panel button{cursor:pointer;border:0;border-radius:8px;padding:6px 10px;font:600 13px system-ui,sans-serif;background:#22c55e;color:#04210f}
-.tm-fb-done{color:#86efac;font-weight:600;white-space:nowrap}
-#tm-fb-panel{position:fixed;right:16px;bottom:16px;z-index:2147483646;width:250px;background:#0b1626;color:#e8f0ff;border:1px solid #2b6cb0;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);font:13px/1.4 system-ui,sans-serif}
+.tm-fb-bar{margin:6px 12px 10px;padding:7px 10px;border-radius:10px;background:#0f2540;color:#e8f0ff;font:13px/1.4 system-ui,sans-serif;border:1px solid #2b6cb0}
+.tm-fb-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.tm-fb-row + .tm-fb-row{margin-top:4px;color:#bcd3f0}
+.tm-fb-logo{background:#3b82f6;color:#fff;font-weight:700;border-radius:6px;padding:1px 6px;font-size:11px}
+.tm-fb-kv{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.tm-fb-save,#tm-fb-panel button{cursor:pointer;border:0;border-radius:8px;padding:5px 10px;font:600 13px system-ui,sans-serif;background:#22c55e;color:#04210f;margin-left:auto}
+.tm-fb-done{color:#86efac;font-weight:600;white-space:nowrap;margin-left:auto}
+#tm-fb-panel{position:fixed;right:16px;bottom:16px;z-index:2147483646;width:270px;background:#0b1626;color:#e8f0ff;border:1px solid #2b6cb0;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);font:13px/1.4 system-ui,sans-serif}
 #tm-fb-panel .tm-fb-top{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid #1e3a5f}
 #tm-fb-panel .tm-fb-top button{background:#1e3a5f;color:#e8f0ff;padding:2px 8px;margin-left:4px}
-#tm-fb-panel .tm-fb-body{display:flex;flex-direction:column;gap:7px;padding:10px}
-#tm-fb-panel .tm-fb-body button{background:#1e3a5f;color:#e8f0ff}
-#tm-fb-panel .tm-fb-body .tm-fb-main{background:#22c55e;color:#04210f}
+#tm-fb-panel .tm-fb-body{display:flex;flex-direction:column;gap:6px;padding:10px}
+#tm-fb-panel .tm-fb-big{font-size:14px}
+#tm-fb-panel .tm-fb-btns{display:flex;gap:6px}
+#tm-fb-panel .tm-fb-btns button{flex:1;background:#1e3a5f;color:#e8f0ff;margin:0;padding:6px 4px;font-size:12px}
+#tm-fb-panel .tm-fb-main{margin:0}
 #tm-fb-panel .tm-fb-muted{color:#8aa4c4;font-size:12px}
+#tm-fb-panel .tm-fb-last{margin:0;padding:6px 8px 6px 22px;background:#0f2540;border-radius:8px;font-size:12px}
+#tm-fb-panel label{display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer}
 #tm-fb-panel.tm-min .tm-fb-body{display:none}
 #tm-fb-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(80px);z-index:2147483647;background:#22c55e;color:#04210f;font:600 14px system-ui,sans-serif;padding:9px 16px;border-radius:10px;transition:transform .25s}
 #tm-fb-toast.show{transform:translateX(-50%) translateY(0)}`;
@@ -302,7 +444,7 @@
   }
 
   /* ---------- start ---------- */
-  function schedule() { clearTimeout(timer); timer = setTimeout(scan, 900); }
+  function schedule() { clearTimeout(timer); timer = setTimeout(scan, 700); }
 
   (async () => {
     await loadState();
@@ -312,11 +454,13 @@
     new MutationObserver(() => {
       if (location.href !== lastUrl) { lastUrl = location.href; clearBars(); }
       schedule();
-    }).observe(document.body, { childList: true, subtree: true });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    // scrolling alone may not change the page, so look again when you scroll
+    addEventListener('scroll', schedule, { passive: true });
     chrome.storage.onChanged.addListener(ch => {
-      if (ch[TM.LEADS_KEY]) { saved = new Set((ch[TM.LEADS_KEY].newValue || []).map(l => TM.normPhone(l.phone)).filter(Boolean)); renderPanel(); schedule(); }
+      if (ch[TM.LEADS_KEY] || ch[K.book]) renderPanel();
     });
   })();
 
-  window.__tmFbTest = { readPost, posts, guessArea, guessIndustry, nameFromText, scan, saveLeads };
+  window.__tmFbTest = { readPost, posts, phonesIn, guessArea, guessIndustry, nameFromText, scan, saveLeads };
 })();
