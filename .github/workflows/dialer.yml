@@ -3,7 +3,8 @@ name: Build dialer app
 on:
   push:
     branches: [main]
-    paths: ['dialer-app/**', '.github/workflows/dialer.yml']
+    # Screen-only changes (assets/www) reach phones as screen updates, no new APK needed.
+    paths: ['dialer-app/**', '!dialer-app/app/src/main/assets/www/**', '.github/workflows/dialer.yml']
   workflow_dispatch:
 
 permissions:

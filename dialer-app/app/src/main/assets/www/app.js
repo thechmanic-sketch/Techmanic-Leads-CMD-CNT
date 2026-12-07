@@ -56,7 +56,11 @@ async function signIn(email, password) {
     body: JSON.stringify({ email, password })
   });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error_description || d.msg || 'Sign-in failed');
+  if (!r.ok) {
+    const m = d.error_description || d.msg || d.message || 'Sign-in failed';
+    if (/invalid login credentials/i.test(m)) throw new Error('Wrong email or password. Use the same login as the CRM website, e.g. admin1@techmaniccmdcnt.com (note the 1). Tap "Show password" to check what you typed.');
+    throw new Error(m);
+  }
   session = d;
   LS.set('dl_session', session);
 }
@@ -450,7 +454,7 @@ function finishList() {
 
 /* ================= Wiring ================= */
 $('#l-go').onclick = async () => {
-  const email = $('#l-email').value.trim(), pass = $('#l-pass').value;
+  const email = $('#l-email').value.trim().toLowerCase(), pass = $('#l-pass').value;
   if (!email || !pass) return ($('#l-err').textContent = 'Enter your email and password');
   $('#l-go').disabled = true; $('#l-err').textContent = '';
   try {
@@ -463,6 +467,7 @@ $('#l-go').onclick = async () => {
   } catch (e) { $('#l-err').textContent = e.message; }
   $('#l-go').disabled = false;
 };
+$('#l-show').onchange = () => { $('#l-pass').type = $('#l-show').checked ? 'text' : 'password'; };
 $('#l-pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('#l-go').click(); });
 
 $('#h-menu').onclick = () => $('#menu').classList.toggle('hidden');
