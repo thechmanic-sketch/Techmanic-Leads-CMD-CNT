@@ -93,6 +93,7 @@
     <div class="phone" id="d-phone"></div>
     <div class="muted small" id="d-last"></div>
     <div id="p-facts" class="facts"></div>
+    <div id="p-offer" class="offer"></div>
     <div class="look">
       <button class="btn small" data-look="maps">📍 Maps</button>
       <button class="btn small" data-look="google">🔍 Google</button>
@@ -104,7 +105,10 @@
     <div class="sub-h">🕘 History</div>
     <ul id="p-hist" class="hist"></ul>
     <details id="d-notes-wrap"><summary>Notes</summary><pre id="d-notes"></pre></details>
-    <details id="d-script-wrap"><summary>Opening line</summary><p id="d-script"></p></details>
+    <details id="p-site-wrap" class="hidden"><summary id="p-site-sum">🌐 Website review</summary><div id="p-site"></div></details>
+    <details id="p-script-wrap" open><summary>📜 Call script</summary><ol id="p-script" class="script"></ol>
+      <div class="sub-h">🛡 If they say…</div><div id="p-obj"></div></details>
+    <p id="d-script" class="hidden"></p>
   </div>
 
   <div id="d-idle" class="actions">
@@ -174,5 +178,8 @@
 <script src="app.js"></script>
 <script src="profile.js"></script>
 <script src="whatsapp.js"></script>
+<script src="pitch.js"></script>
+<script src="callscript.js"></script>
+<script src="live.js"></script>
 </body>
 </html>

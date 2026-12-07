@@ -173,3 +173,11 @@ alter table public.leads
   add column if not exists site_review jsonb,
   add column if not exists site_checked_at timestamptz;
 create index if not exists leads_site_verdict_idx on public.leads (site_verdict);
+
+-- "Last changed" time on every lead (the phone app fetches only what changed: live updates)
+alter table public.leads add column if not exists updated_at timestamptz not null default now();
+create index if not exists leads_updated_at_idx on public.leads (updated_at);
+create or replace function public.tm_touch_updated_at() returns trigger language plpgsql as $$
+begin new.updated_at := now(); return new; end $$;
+drop trigger if exists leads_touch_updated_at on public.leads;
+create trigger leads_touch_updated_at before update on public.leads for each row execute function public.tm_touch_updated_at();

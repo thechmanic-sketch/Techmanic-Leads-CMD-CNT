@@ -148,6 +148,13 @@ tbody tr:hover{background:var(--hover)}
 .rv-meta{font-size:12px;color:var(--muted)}
 .rv-list{margin:10px 0 0;padding-left:18px;font-size:13px;line-height:1.55}
 .rv-list.bad li::marker{color:#ff5c7a}.rv-list.ok li::marker{color:#39d98a}
+.pitch-offer{background:linear-gradient(180deg,rgba(57,217,138,.12),rgba(57,217,138,.04));border:1px solid rgba(57,217,138,.35);border-radius:var(--r2);padding:12px 14px}
+.pitch-tag{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#06210f;background:#39d98a;border-radius:8px;padding:1px 8px}
+.pitch-title{font-weight:700;font-size:15px;margin-top:6px}.pitch-why{font-size:12.5px;color:var(--muted);margin-top:3px}
+.pitch-steps{margin:10px 0 0;padding-left:20px;font-size:13.5px;line-height:1.5;display:flex;flex-direction:column;gap:8px}
+.pitch-steps b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--accent)}
+.pitch-obj{margin-top:6px;border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:13px}.pitch-obj summary{cursor:pointer;font-weight:600}.pitch-obj p{margin:6px 0 2px}
+.pitch-wa{margin-top:8px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:13px;white-space:pre-wrap}
 .rv-links{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:12.5px}.rv-links a{color:var(--accent);text-decoration:none}
 
 /* ---- Dashboard follow-up ---- */
@@ -481,6 +488,8 @@ tbody tr:hover{background:var(--hover)}
 }
 .loading-fill{ animation-duration: 7.8s !important; }
 </style>
+<!-- Call script + offer generator, shared with the phone app -->
+<script src="dialer/pitch.js" onerror="var s=document.createElement('script');s.src='dialer-app/app/src/main/assets/www/pitch.js';document.head.appendChild(s)"></script>
 </head>
 <body>
 
@@ -1249,6 +1258,20 @@ const scoreClass=s=>({Hot:'hot',Warm:'warm',Cold:'cold'}[s]||'warm');
 /* Website review (filled by the Lead Grabber) */
 const svClass=v=>({'Good':'sv-good','Needs work':'sv-work','Poor':'sv-poor','Broken':'sv-broken'}[v]||'sv-none');
 function siteBadge(l){if(!l.site_verdict)return '';const r=l.site_review||{};return '<br><span class="site-badge '+svClass(l.site_verdict)+'" title="'+esc((r.issues||[]).join(' · '))+'">'+(l.site_score!=null?l.site_score+' · ':'')+esc(l.site_verdict)+'</span>';}
+/* Suggested offer + call script for this lead (pitch.js, same as the phone app) */
+function pitchHtml(l){
+  if(typeof TMPitch==='undefined')return '';
+  const me=(CURRENT_USER?.user_metadata?.name||CURRENT_USER?.email?.split('@')[0]||'').replace(/^admin\d*$/i,'')||'[your name]';
+  const p=TMPitch.build(l,{me:me.charAt(0).toUpperCase()+me.slice(1)});
+  let h='<div class="section-title">Suggested offer &amp; call script</div><div class="pitch-offer"><span class="pitch-tag">'+esc(p.offer.tag)+'</span>'+
+    '<div class="pitch-title">💡 '+esc(p.offer.title)+'</div><div class="pitch-why">'+esc(p.why)+'</div>'+
+    '<ul class="rv-list ok">'+p.offer.includes.map(i=>'<li>'+esc(i)+'</li>').join('')+'</ul></div>';
+  h+='<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px">📜 Call script ('+p.steps.length+' steps)</summary><ol class="pitch-steps">'+p.steps.map(s=>'<li><b>'+esc(s.label)+'</b>'+esc(s.text)+'</li>').join('')+'</ol>'+
+    '<div class="rv-meta" style="margin-top:10px">If they say…</div>'+p.objections.map(o=>'<details class="pitch-obj"><summary>“'+esc(o.q)+'”</summary><p>'+esc(o.a)+'</p></details>').join('')+
+    '<div class="rv-meta" style="margin-top:10px">WhatsApp after the call</div><div class="pitch-wa">'+esc(p.whatsapp)+'</div>'+
+    '<button class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>toast(&quot;Copied&quot;))">Copy WhatsApp text</button></details>';
+  return h;
+}
 function siteReviewHtml(l){
   if(!l.website&&!l.site_verdict)return '';
   const r=l.site_review||null;
@@ -1682,6 +1705,7 @@ async function openDetail(id){
   if(l.website)bodyHtml+='<div class="ld-field" style="grid-column:1/-1"><div class="ld-key">Website</div><div class="ld-val"><a href="'+esc(l.website)+'" target="_blank" rel="noopener" style="color:var(--accent)">'+esc(l.website)+'</a></div></div>';
   if(l.sample_url)bodyHtml+='<div class="ld-field" style="grid-column:1/-1"><div class="ld-key">Sample site</div><div class="ld-val"><a href="'+esc(l.sample_url)+'" target="_blank" rel="noopener" class="sample-link">↗ View demo site</a></div></div>';
   bodyHtml+='</div>';
+  bodyHtml+=pitchHtml(l);
   bodyHtml+=siteReviewHtml(l);
   bodyHtml+='<div class="section-title">Notes</div><textarea id="detail-notes" style="width:100%;min-height:80px;background:var(--card);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:var(--r2);font-size:13.5px;outline:none;resize:vertical">'+esc(l.notes||'')+'</textarea><button class="btn btn-ghost btn-sm" id="save-notes-btn" style="margin-top:8px">Save notes</button>';
   if(calls.length){bodyHtml+='<div class="section-title">Call history</div>'+calls.map(c=>'<div class="call-item"><div class="call-outcome">'+esc(c.outcome)+(c.duration_seconds!=null?' <span style="color:var(--muted);font-weight:400">· '+(c.duration_seconds>0?Math.floor(c.duration_seconds/60)+':'+String(c.duration_seconds%60).padStart(2,'0'):'no answer')+'</span>':'')+'</div><div class="call-meta">'+esc(c.logged_by||'')+' · '+fmtDate(c.created_at)+(c.notes?' — '+esc(c.notes):'')+'</div></div>').join('');}

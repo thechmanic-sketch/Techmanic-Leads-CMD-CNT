@@ -97,3 +97,18 @@ pre{white-space:pre-wrap;font:inherit;font-size:13.5px;margin:8px 0 0;color:var(
 .wa-box{margin-top:12px;padding:12px;border:1px solid rgba(37,211,102,.35);border-radius:12px;background:rgba(37,211,102,.06)}
 .wa-box textarea{margin-top:8px;width:100%;font-size:14px}
 .wa-tools{margin-top:6px;font-size:12.5px;color:var(--muted)}
+
+/* offer + script */
+.offer{margin-top:12px;background:linear-gradient(180deg,rgba(57,217,138,.12),rgba(57,217,138,.04));border:1px solid rgba(57,217,138,.35);border-radius:12px;padding:10px 12px}
+.offer:empty{display:none}
+.offer-tag{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#06210f;background:var(--accent,#39d98a);border-radius:8px;padding:1px 7px}
+.offer-title{font-weight:700;font-size:15px;margin-top:6px}
+.offer-why{font-size:13px;color:var(--muted,#7d8eaa);margin-top:3px}
+.offer-inc{margin:6px 0 0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:3px}
+.script{margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:9px;font-size:14px;line-height:1.45}
+.script li b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--accent,#39d98a)}
+details.obj{margin-top:6px;border:1px solid var(--border,#2a3450);border-radius:9px;padding:6px 10px}
+details.obj summary{font-size:13.5px;font-weight:600}
+details.obj p{margin:6px 0 2px;font-size:13.5px;line-height:1.45}
+.site-bad,.site-good{margin:6px 0 0;padding-left:18px;font-size:13.5px;display:flex;flex-direction:column;gap:4px}
+.site-bad li::marker{color:#ff5c7a}.site-good li::marker{color:#39d98a}

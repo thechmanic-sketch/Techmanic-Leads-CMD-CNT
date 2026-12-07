@@ -1,5 +1,5 @@
 {
-  "web": 7,
+  "web": 8,
   "minNative": 1,
   "files": [
     "index.html",
@@ -7,7 +7,10 @@
     "app.js",
     "app.css",
     "profile.js",
-    "whatsapp.js"
+    "whatsapp.js",
+    "pitch.js",
+    "callscript.js",
+    "live.js"
   ],
-  "notes": "Website review score and problems in the call profile"
+  "notes": "Call script + suggested offer per lead, website review on the call screen, live lead updates"
 }
