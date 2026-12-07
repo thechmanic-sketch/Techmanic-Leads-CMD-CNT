@@ -991,12 +991,46 @@ function createSupabaseClient(url, key) {
     _authCallbacks.forEach(cb => { try { cb(event, session); } catch(e) {} });
   }
 
+  /* Access tokens expire after about an hour. Swap the refresh token for a new one. */
+  let _refreshing = null;
+  async function _refresh() {
+    if (!_session?.refresh_token) return false;
+    if (!_refreshing) {
+      _refreshing = (async () => {
+        try {
+          const r = await fetch(url + '/auth/v1/token?grant_type=refresh_token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'apikey': key },
+            body: JSON.stringify({ refresh_token: _session.refresh_token })
+          });
+          if (!r.ok) return false;
+          _session = await r.json();
+          try { localStorage.setItem('sb_session', JSON.stringify(_session)); } catch(e) {}
+          return true;
+        } catch(e) { return false; }
+      })().finally(() => { setTimeout(() => { _refreshing = null; }, 0); });
+    }
+    return _refreshing;
+  }
+
+  /* fetch with auth headers; on 401 refresh the token once and retry */
+  async function _fetch(u, opts) {
+    opts = opts || {};
+    const extra = opts.extraHeaders;
+    let r = await fetch(u, Object.assign({}, opts, { headers: _headers(extra) }));
+    if (r.status === 401 && _session && await _refresh()) {
+      r = await fetch(u, Object.assign({}, opts, { headers: _headers(extra) }));
+    }
+    return r;
+  }
+
   const auth = {
     getSession: async () => {
       if (!_session) return { data: { session: null } };
       /* verify token still valid */
       try {
-        const r = await fetch(url + '/auth/v1/user', { headers: _headers() });
+        const r = await _fetch(url + '/auth/v1/user');
+        if (r.ok) { const u = await r.json(); _session.user = u; }
         if (!r.ok) { _session = null; localStorage.removeItem('sb_session'); return { data: { session: null } }; }
         return { data: { session: _session } };
       } catch(e) { return { data: { session: _session } }; }
@@ -1017,7 +1051,7 @@ function createSupabaseClient(url, key) {
       } catch(e) { return { error: { message: e.message } }; }
     },
     signOut: async () => {
-      try { await fetch(url + '/auth/v1/logout', { method: 'POST', headers: _headers() }); } catch(e) {}
+      try { await _fetch(url + '/auth/v1/logout', { method: 'POST' }); } catch(e) {}
       _session = null;
       try { localStorage.removeItem('sb_session'); } catch(e) {}
       _fireAuth('SIGNED_OUT', null);
@@ -1045,92 +1079,61 @@ function createSupabaseClient(url, key) {
       then: (resolve, reject) => q._run().then(resolve, reject),
       catch: (fn) => q._run().catch(fn),
       _run: async () => {
-        const r = await fetch(q._buildUrl(), { headers: _headers() });
-        const data = await r.json();
+        const r = await _fetch(q._buildUrl());
+        const data = await _json(r);
         if (!r.ok) return { data: null, error: data };
         if (_single) return { data: Array.isArray(data) ? data[0] || null : data, error: null };
         return { data: data || [], error: null };
       },
-      insert: (rows) => {
-        const isArr = Array.isArray(rows);
-        return {
-          select: () => ({
-            single: () => ({
-              then: (resolve, reject) => (async () => {
-                const r = await fetch(url + '/rest/v1/' + table, {
-                  method: 'POST',
-                  headers: Object.assign({}, _headers(), { 'Prefer': 'return=representation' }),
-                  body: JSON.stringify(rows)
-                });
-                const data = await r.json();
-                if (!r.ok) return { data: null, error: data };
-                const d = Array.isArray(data) ? data[0] : data;
-                return { data: d, error: null };
-              })().then(resolve, reject)
-            })
-          }),
-          then: (resolve, reject) => (async () => {
-            const r = await fetch(url + '/rest/v1/' + table, {
-              method: 'POST',
-              headers: Object.assign({}, _headers(), { 'Prefer': 'return=minimal' }),
-              body: JSON.stringify(rows)
-            });
-            if (!r.ok) { const e = await r.json(); return { error: e }; }
-            return { error: null };
-          })().then(resolve, reject)
-        };
-      },
+      insert: (rows) => ({
+        select: () => ({
+          single: () => ({
+            then: (resolve, reject) => (async () => {
+              const r = await _fetch(url + '/rest/v1/' + table, {
+                method: 'POST',
+                extraHeaders: { 'Prefer': 'return=representation' },
+                body: JSON.stringify(rows)
+              });
+              const data = await _json(r);
+              if (!r.ok) return { data: null, error: data };
+              const d = Array.isArray(data) ? data[0] : data;
+              return { data: d, error: null };
+            })().then(resolve, reject)
+          })
+        }),
+        then: (resolve, reject) => _write('POST', url + '/rest/v1/' + table, rows, 'return=minimal').then(resolve, reject)
+      }),
+      /* insert, or replace rows that already exist (matched by primary key) */
+      upsert: (rows) => ({
+        then: (resolve, reject) => _write('POST', url + '/rest/v1/' + table, rows, 'resolution=merge-duplicates,return=minimal').then(resolve, reject)
+      }),
       update: (patch) => ({
         eq: (col, val) => ({
-          then: (resolve, reject) => (async () => {
-            const r = await fetch(url + '/rest/v1/' + table + '?' + col + '=eq.' + encodeURIComponent(val), {
-              method: 'PATCH',
-              headers: Object.assign({}, _headers(), { 'Prefer': 'return=minimal' }),
-              body: JSON.stringify(patch)
-            });
-            if (!r.ok) { const e = await r.json(); return { error: e }; }
-            return { error: null };
-          })().then(resolve, reject)
+          then: (resolve, reject) => _write('PATCH', url + '/rest/v1/' + table + '?' + col + '=eq.' + encodeURIComponent(val), patch, 'return=minimal').then(resolve, reject)
         })
       }),
       delete: () => ({
         eq: (col, val) => ({
-          then: (resolve, reject) => (async () => {
-            const r = await fetch(url + '/rest/v1/' + table + '?' + col + '=eq.' + encodeURIComponent(val), {
-              method: 'DELETE', headers: _headers()
-            });
-            if (!r.ok) { const e = await r.json(); return { error: e }; }
-            return { error: null };
-          })().then(resolve, reject)
+          then: (resolve, reject) => _write('DELETE', url + '/rest/v1/' + table + '?' + col + '=eq.' + encodeURIComponent(val)).then(resolve, reject)
         })
       })
     };
     return q;
   }
 
-  /* Realtime  poll every 15 seconds as fallback */
-  let _channels = {};
-  function channel(name) {
-    const subs = [];
-    const ch = {
-      on: (event, filter, cb) => { subs.push({ filter, cb }); return ch; },
-      subscribe: (statusCb) => {
-        if (statusCb) statusCb('SUBSCRIBED');
-        /* poll for changes */
-        let lastCheck = new Date().toISOString();
-        setInterval(async () => {
-          try {
-            const r = await fetch(url + '/rest/v1/leads?select=id&order=created_at.desc&limit=1', { headers: _headers() });
-            if (r.ok) { const data = await r.json(); if (data.length) { lastCheck = new Date().toISOString(); subs.forEach(s => s.cb && s.cb({ eventType: 'UPDATE' })); } }
-          } catch(e) {}
-        }, 15000);
-        return ch;
-      }
-    };
-    return ch;
+  async function _json(r) {
+    try { return await r.json(); } catch(e) { return r.ok ? null : { message: 'HTTP ' + r.status }; }
+  }
+  async function _write(method, u, body, prefer) {
+    const opts = { method };
+    if (prefer) opts.extraHeaders = { 'Prefer': prefer };
+    if (body !== undefined) opts.body = JSON.stringify(body);
+    const r = await _fetch(u, opts);
+    if (!r.ok) return { error: await _json(r) };
+    return { error: null };
   }
 
-  return { auth, from: _from, channel };
+  return { auth, from: _from };
 }
 
 </script>
@@ -1202,6 +1205,7 @@ async function onSignedIn(user){
   if(fill){ fill.style.animation='none'; fill.offsetHeight; fill.style.animation=''; }
   await loadTeam();
   await loadLeads();
+  await loadDocs();
   setupRealtime();
   /* hide loading screen — minimum 8 seconds */
   var signInTime = Date.now();
@@ -1211,7 +1215,7 @@ async function onSignedIn(user){
     setTimeout(hideLoadingScreen, remaining);
   }, 100);
 }
-function showLoginScreen(){CURRENT_USER=null;LEADS=[];$('#login-screen').classList.remove('hidden');$('#app').classList.add('hidden');}
+function showLoginScreen(){stopRealtime();CURRENT_USER=null;LEADS=[];INVOICES=[];QUOTES=[];$('#login-screen').classList.remove('hidden');$('#app').classList.add('hidden');}
 $('#login-btn').onclick=async()=>{
   const email=$('#login-email').value.trim(),password=$('#login-password').value;
   const err=$('#login-error'),btn=$('#login-btn');
@@ -1239,6 +1243,93 @@ async function loadTeam(){
   const opts='<option value="">Unassigned</option>'+TEAM_MEMBERS.map(m=>'<option value="'+esc(m.name||m.email)+'">'+esc(m.name||m.email)+'</option>').join('');
   if($('#e-assigned'))$('#e-assigned').innerHTML=opts;
 }
+/* INVOICES & QUOTES STORAGE
+   Kept in the Supabase tables "invoices" and "quotes" (columns: id, data, updated_at),
+   so the whole team sees the same list on every device. The first time each browser
+   signs in, any invoices/quotes saved only in that browser are copied up.
+   If the tables don't exist yet (run supabase-setup.sql), it falls back to
+   saving in this browser only, as before, and says so. */
+const DOC_STORE={
+  invoices:{local:'tm_invoices',remote:true,warned:false,label:'Invoices'},
+  quotes:{local:'tm_quotes',remote:true,warned:false,label:'Quotes'}
+};
+function docList(t){return t==='invoices'?INVOICES:QUOTES;}
+function setDocList(t,list){if(t==='invoices')INVOICES=list;else QUOTES=list;}
+function localDocs(t){try{const v=JSON.parse(localStorage.getItem(DOC_STORE[t].local)||'[]');return Array.isArray(v)?v:[];}catch(e){return [];}}
+function docRow(d){return {id:d.id,data:d,updated_at:new Date().toISOString()};}
+async function fetchDocs(t){
+  const st=DOC_STORE[t];
+  const {data,error}=await sb.from(t).select('id,data').order('updated_at',{ascending:false});
+  if(error){
+    st.remote=false;
+    if(!st.warned){st.warned=true;console.warn(t+' table unavailable:',error);toast(st.label+' are only saved in this browser — the Supabase table is missing','err');}
+    return null;
+  }
+  st.remote=true;
+  return (data||[]).map(r=>Object.assign({},r.data,{id:r.id}));
+}
+async function migrateLocalDocs(t,remote){
+  const flag=DOC_STORE[t].local+'_migrated';
+  if(localStorage.getItem(flag))return remote;
+  const have=new Set(remote.map(d=>d.id));
+  const missing=localDocs(t).filter(d=>d&&d.id&&!have.has(d.id));
+  if(missing.length){
+    const {error}=await sb.from(t).upsert(missing.map(docRow));
+    if(error){toast('Could not copy '+DOC_STORE[t].label.toLowerCase()+' to the cloud: '+(error.message||''),'err');return remote.concat(missing);}
+    var word=DOC_STORE[t].label.toLowerCase();if(missing.length===1)word=word.slice(0,-1);
+    toast('Copied '+missing.length+' '+word+' from this browser to the cloud');
+  }
+  localStorage.setItem(flag,'1');
+  return remote.concat(missing);
+}
+async function loadDocs(){
+  for(const t of ['invoices','quotes']){
+    const remote=await fetchDocs(t);
+    setDocList(t,remote?await migrateLocalDocs(t,remote):localDocs(t));
+  }
+  renderInvoiceList();renderQuoteList();
+}
+async function refreshDocs(){
+  for(const t of ['invoices','quotes']){
+    if(!DOC_STORE[t].remote)continue;
+    const remote=await fetchDocs(t);
+    if(remote&&JSON.stringify(remote)!==JSON.stringify(docList(t))){
+      setDocList(t,remote);
+      if(t==='invoices')renderInvoiceList();else renderQuoteList();
+    }
+  }
+}
+/* Save one invoice/quote. Returns true when it's stored. */
+async function saveDoc(t,doc){
+  const list=docList(t).filter(d=>d.id!==doc.id);
+  if(!DOC_STORE[t].remote){
+    list.unshift(doc);setDocList(t,list);
+    localStorage.setItem(DOC_STORE[t].local,JSON.stringify(list));
+    return true;
+  }
+  const {error}=await sb.from(t).upsert(docRow(doc));
+  if(error){toast('Not saved: '+(error.message||'cloud error'),'err');return false;}
+  list.unshift(doc);setDocList(t,list);
+  return true;
+}
+async function deleteDoc(t,id){
+  if(DOC_STORE[t].remote){
+    const {error}=await sb.from(t).delete().eq('id',id);
+    if(error){toast('Not deleted: '+(error.message||'cloud error'),'err');return false;}
+  }
+  setDocList(t,docList(t).filter(d=>d.id!==id));
+  if(!DOC_STORE[t].remote)localStorage.setItem(DOC_STORE[t].local,JSON.stringify(docList(t)));
+  return true;
+}
+/* A teammate may have used the same number since this form opened: re-check first. */
+async function ensureFreshNumber(t,doc,nextFn){
+  await refreshDocs();
+  if(docList(t).some(d=>d.id!==doc.id&&d.number===doc.number)){
+    const old=doc.number;doc.number=nextFn();
+    toast(old+' was already taken — saved as '+doc.number);
+  }
+}
+
 async function dbInsertLead(row){
   const {data,error}=await sb.from('leads').insert(row).select().single();
   if(error){toast(error.message,'err');return null;}
@@ -1274,14 +1365,36 @@ async function changeStatus(id,status){
 }
 function isDuplicate(phone){if(!phone)return false;const clean=phone.replace(/\D/g,'');return LEADS.some(l=>(l.phone||l.whatsapp||'').replace(/\D/g,'')===clean&&clean.length>6);}
 
-/* REALTIME */
+/* LIVE REFRESH
+   Every 15 seconds (while this tab is visible) re-read leads, invoices and quotes
+   from Supabase and redraw only if something changed, so teammates see each
+   other's work without reloading. */
+let POLL_TIMER=null,POLL_BUSY=false;
 function setupRealtime(){
-  sb.channel('leads-rt')
-    .on('postgres_changes',{event:'INSERT',schema:'public',table:'leads'},p=>{if(!LEADS.find(l=>l.id===p.new.id)){LEADS.unshift(p.new);renderAll();}})
-    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'leads'},p=>{const i=LEADS.findIndex(l=>l.id===p.new.id);if(i>-1){LEADS[i]=p.new;renderAll();}})
-    .on('postgres_changes',{event:'DELETE',schema:'public',table:'leads'},p=>{LEADS=LEADS.filter(l=>l.id!==p.old.id);renderAll();})
-    .subscribe(status=>{const dot=$('#sync-dot');if(dot)dot.style.background=status==='SUBSCRIBED'?'var(--accent)':'var(--warm)';});
+  stopRealtime();
+  POLL_TIMER=setInterval(pollChanges,15000);
 }
+function stopRealtime(){if(POLL_TIMER){clearInterval(POLL_TIMER);POLL_TIMER=null;}}
+function setSyncDot(ok){const dot=$('#sync-dot');if(dot)dot.style.background=ok?'var(--accent)':'var(--warm)';}
+function isViewOpen(name){const v=$('#view-'+name);return !!v&&!v.classList.contains('hidden');}
+async function pollChanges(){
+  if(POLL_BUSY||!CURRENT_USER||document.hidden)return;
+  POLL_BUSY=true;
+  try{
+    const {data,error}=await sb.from('leads').select('*').order('created_at',{ascending:false});
+    setSyncDot(!error);
+    if(!error&&data&&JSON.stringify(data)!==JSON.stringify(LEADS)){
+      LEADS=data;
+      selectedIds.forEach(id=>{if(!LEADS.some(l=>l.id===id))selectedIds.delete(id);});
+      renderAll();
+      if(isViewOpen('pipeline'))renderBoard();
+      if(isViewOpen('team'))renderTeamDashboard();
+    }
+    await refreshDocs();
+  }catch(e){setSyncDot(false);}
+  finally{POLL_BUSY=false;}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&POLL_TIMER)pollChanges();});
 
 /* RENDER */
 function renderAll(){renderMetrics();renderFollowups();renderTable();refreshFilters();if($('#leads-sub'))$('#leads-sub').textContent=LEADS.length+' total leads';}
@@ -1745,10 +1858,9 @@ function setupBranchToggle(){
   });
 }
 
-var INVOICES = JSON.parse(localStorage.getItem('tm_invoices')||'[]');
+var INVOICES = []; /* loaded from Supabase after sign-in, see loadDocs() */
 var currentInvoice = null;
 
-function saveInvoices(){ localStorage.setItem('tm_invoices', JSON.stringify(INVOICES)); }
 
 function nextInvoiceNumber(){
   if(!INVOICES.length) return 'TM-001';
@@ -1786,11 +1898,10 @@ function renderInvoiceList(){
   });
   /* delete */
   $$('#invoice-list [data-del-inv]').forEach(function(btn){
-    btn.onclick = function(e){
+    btn.onclick = async function(e){
       e.stopPropagation();
       if(confirm('Delete this invoice?')){
-        INVOICES = INVOICES.filter(function(i){ return i.id!==btn.dataset.delInv; });
-        saveInvoices();
+        if(!(await deleteDoc('invoices', btn.dataset.delInv))) return;
         renderInvoiceList();
         toast('Invoice deleted');
       }
@@ -1905,13 +2016,16 @@ $('#preview-invoice-btn').onclick = function(){
   $('#invoice-preview-section').style.display = '';
 };
 
-$('#save-invoice-btn').onclick = function(){
+$('#save-invoice-btn').onclick = async function(){
   if(!currentInvoice){ toast('Nothing to save','err'); return; }
+  var btn = this; if(btn.disabled) return;
   var inv = currentInvoice;
   inv.draft = false;
-  var existing = INVOICES.findIndex(function(i){ return i.id===inv.id; });
-  if(existing>-1) INVOICES[existing]=inv; else INVOICES.unshift(inv);
-  saveInvoices();
+  btn.disabled = true;
+  try{
+    await ensureFreshNumber('invoices', inv, nextInvoiceNumber);
+    if(!(await saveDoc('invoices', inv))) return;
+  } finally { btn.disabled = false; }
   hideModal('m-invoice');
   renderInvoiceList();
   toast('Invoice saved');
@@ -2074,11 +2188,10 @@ function renderInvoices(){
 /* ================================================================
    QUOTATIONS MODULE
 ================================================================ */
-var QUOTES = JSON.parse(localStorage.getItem('tm_quotes')||'[]');
+var QUOTES = []; /* loaded from Supabase after sign-in, see loadDocs() */
 var currentQuote = null;
 var qtItems = [];
 
-function saveQuotes(){ localStorage.setItem('tm_quotes', JSON.stringify(QUOTES)); }
 
 function nextQuoteNumber(){
   if(!QUOTES.length) return 'TMQ-001';
@@ -2202,11 +2315,11 @@ function renderQuoteList(){
   $$('#quote-list [data-qtid]').forEach(function(r){r.onclick=function(){openQuoteById(r.dataset.qtid);};});
   $$('#quote-list [data-edit-qt]').forEach(function(btn){btn.onclick=function(e){e.stopPropagation();openQuoteById(btn.dataset.editQt);};});
   $$('#quote-list [data-del-qt]').forEach(function(btn){
-    btn.onclick=function(e){
+    btn.onclick=async function(e){
       e.stopPropagation();
       if(confirm('Delete this quote?')){
-        QUOTES=QUOTES.filter(function(q){return q.id!==btn.dataset.delQt;});
-        saveQuotes();renderQuoteList();toast('Quote deleted');
+        if(!(await deleteDoc('quotes',btn.dataset.delQt)))return;
+        renderQuoteList();toast('Quote deleted');
       }
     };
   });
@@ -2238,13 +2351,16 @@ $('#preview-quote-btn').onclick=function(){
   $('#quote-form-section').style.display='none';$('#quote-preview-section').style.display='';
 };
 
-$('#save-quote-btn').onclick=function(){
+$('#save-quote-btn').onclick=async function(){
   if(!currentQuote){toast('Nothing to save','err');return;}
+  var btn=this;if(btn.disabled)return;
   var q=currentQuote;
   q.draft=false;
-  var existing=QUOTES.findIndex(function(x){return x.id===q.id;});
-  if(existing>-1)QUOTES[existing]=q;else QUOTES.unshift(q);
-  saveQuotes();
+  btn.disabled=true;
+  try{
+    await ensureFreshNumber('quotes',q,nextQuoteNumber);
+    if(!(await saveDoc('quotes',q)))return;
+  }finally{btn.disabled=false;}
   hideModal('m-quote');
   renderQuoteList();
   toast('Quote saved');
