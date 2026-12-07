@@ -182,7 +182,20 @@
       sent: false
     }));
     await S.set({ [TM.LEADS_KEY]: leads });
+    sendSoon(st);
     return null;
+  }
+
+  /* Send to the CRM while the search is still running (every 5 new leads, or after a minute),
+     so the CRM numbers go up as leads are found, not only when a whole search ends. */
+  let newSinceSend = 0, lastSend = Date.now();
+  function sendSoon(st) {
+    if (!st.autoSend) return;
+    newSinceSend++;
+    if (newSinceSend >= 5 || Date.now() - lastSend > 60000) {
+      newSinceSend = 0; lastSend = Date.now();
+      chrome.runtime.sendMessage({ cmd: "send" }).catch(() => {});
+    }
   }
 
   async function report(msg, extra) {

@@ -91,7 +91,8 @@ async function sendToCrm() {
         const p = TM.normPhone(l.phone);
         const w = p ? '' : siteKey(l.website);
         if ((p && have.has(p)) || (w && have.has(w))) { l.sent = true; l.crm = 'duplicate'; dupes++; }
-        else { fresh.push(l); if (p) have.add(p); if (w) have.add(w); }
+        else if (fresh.some(f => (p && TM.normPhone(f.phone) === p) || (w && siteKey(f.website) === w))) { l.sent = true; l.crm = 'duplicate'; dupes++; }
+        else fresh.push(l);
       });
       if (fresh.length) {
         const r = await sb('/rest/v1/leads', {
@@ -102,6 +103,8 @@ async function sendToCrm() {
           const made = await r.json();
           const srcOf = new Map(fresh.map(l => [TM.normPhone(l.phone), l.source || 'Google Maps']));
           fresh.forEach(l => { l.sent = true; l.crm = 'added'; });
+          // only now count them as in the CRM: a failed send must not make them look like duplicates later
+          fresh.forEach(l => { const p = TM.normPhone(l.phone), w = siteKey(l.website); if (p) have.add(p); if (w) have.add(w); });
           sent += fresh.length;
           // activity log, like leads added by hand
           if (Array.isArray(made)) findEnqueue(made.filter(m => !m.website || m.website_status !== 'Has Website')).catch(() => {});

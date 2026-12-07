@@ -63,7 +63,7 @@
     const d = await S.get([K.on, K.send, K.log, K.more, K.ocr, TM.LEADS_KEY, K.book, K.skip]);
     skipped = new Set(d[K.skip] || []);
     on = d[K.on] !== false;
-    autoSend = d[K.send] === true;
+    autoSend = d[K.send] !== false;   // on unless you switched it off
     autoLog = d[K.log] !== false;
     seeMore = d[K.more] !== false;
     readPics = d[K.ocr] !== false;
