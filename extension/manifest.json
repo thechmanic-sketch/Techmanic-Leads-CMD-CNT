@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Techmanic Lead Grabber",
   "short_name": "TM Leads",
-  "version": "2.3.0",
-  "description": "Collects businesses from Google Maps across South Africa (towns x industries) and sends them to Techmanic LEADS CMD CNT.",
+  "version": "2.4.0",
+  "description": "Collects businesses from Google Maps across South Africa and from adverts in Facebook groups, and sends them to Techmanic LEADS CMD CNT.",
   "permissions": [
     "storage",
     "tabs",
@@ -34,6 +34,18 @@
         "shared.js",
         "places.js",
         "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.facebook.com/*",
+        "https://web.facebook.com/*"
+      ],
+      "js": [
+        "shared.js",
+        "places.js",
+        "fbgroups.js"
       ],
       "run_at": "document_idle"
     }

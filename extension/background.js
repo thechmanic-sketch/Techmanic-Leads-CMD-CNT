@@ -96,6 +96,7 @@ async function sendToCrm() {
         });
         if (r.ok) {
           const made = await r.json();
+          const srcOf = new Map(fresh.map(l => [TM.normPhone(l.phone), l.source || 'Google Maps']));
           fresh.forEach(l => { l.sent = true; l.crm = 'added'; });
           sent += fresh.length;
           // activity log, like leads added by hand
@@ -103,7 +104,7 @@ async function sendToCrm() {
           if (Array.isArray(made) && made.length) {
             await sb('/rest/v1/activities', {
               method: 'POST', headers: { Prefer: 'return=minimal' },
-              body: JSON.stringify(made.map(m => ({ lead_id: m.id, type: 'created', detail: actor + ': Lead added from Google Maps extension' })))
+              body: JSON.stringify(made.map(m => ({ lead_id: m.id, type: 'created', detail: actor + ': Lead added from ' + (srcOf.get(TM.normPhone(m.phone)) || 'Google Maps') + ' (extension)' })))
             }).catch(() => {});
           }
         } else {

@@ -45,6 +45,8 @@ var TM = (function () {
     if (lead.address) bits.push('Address: ' + lead.address);
     if (lead.maps_url) bits.push('Maps: ' + lead.maps_url);
     if (lead.search) bits.push('Found via: ' + lead.search);
+    if (lead.other_phones && lead.other_phones.length) bits.push('Other numbers: ' + lead.other_phones.join(', '));
+    if (lead.post_text) bits.push('Their advert: ' + lead.post_text);
     return {
       business_name: lead.name,
       industry: lead.category || null,
@@ -53,7 +55,7 @@ var TM = (function () {
       whatsapp: isMobile(phone) ? phone : null,
       website: lead.website || null,
       website_status: websiteStatus(lead.website),
-      lead_score: leadScore(lead),
+      lead_score: lead.score || leadScore(lead),
       source: lead.source || 'Google Maps',
       status: 'New',
       notes: bits.join('\n') || null
