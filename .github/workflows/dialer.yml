@@ -47,6 +47,14 @@ jobs:
       - name: Name the file
         run: cp dialer-app/app/build/outputs/apk/release/app-release.apk techmanic-dialer.apk
 
+      # The app reads this to know a newer version exists (Update banner).
+      - name: Version info for auto-update
+        run: |
+          cat > apk.json <<EOF
+          {"versionCode": ${{ github.run_number }}, "versionName": "1.0.${{ github.run_number }}", "url": "https://github.com/${{ github.repository }}/releases/download/dialer-latest/techmanic-dialer.apk"}
+          EOF
+          cat apk.json
+
       - name: Publish to the "dialer-latest" release
         uses: softprops/action-gh-release@v2
         with:
@@ -55,5 +63,7 @@ jobs:
           body: |
             Latest build of the Techmanic Dialer app (version 1.0.${{ github.run_number }}).
             On your phone, download techmanic-dialer.apk below and open it to install.
-          files: techmanic-dialer.apk
+          files: |
+            techmanic-dialer.apk
+            apk.json
           make_latest: true

@@ -1,0 +1,10 @@
+{
+  "web": 2,
+  "minNative": 1,
+  "files": [
+    "index.html",
+    "app.js",
+    "app.css"
+  ],
+  "notes": "Update banner and update check"
+}

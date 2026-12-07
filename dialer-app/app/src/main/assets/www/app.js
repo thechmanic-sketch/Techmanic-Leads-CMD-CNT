@@ -126,6 +126,7 @@ function show(view) {
   $('#v-' + view).classList.remove('hidden');
   window.scrollTo(0, 0);
   current = view;
+  maybeApplyWebUpdate();
 }
 let current = 'login';
 
@@ -522,10 +523,56 @@ window.onBackButton = () => {
   return false;
 };
 
+/* ================= Updates =================
+   Newer screens are downloaded in the background by the app (MainActivity) and
+   switched in at a quiet moment: on the home, sign-in or done screen, never
+   during a call. A new APK shows a banner with an Update button. */
+const HAS = f => NATIVE && typeof Android[f] === 'function';
+let webUpdatePending = false;
+
+function maybeApplyWebUpdate() {
+  if (!webUpdatePending || !HAS('applyWebUpdate')) return;
+  if (current !== 'home' && current !== 'login' && current !== 'done') return;
+  webUpdatePending = false;
+  setTimeout(() => Android.applyWebUpdate(), 400);
+}
+window.onWebUpdateReady = () => { webUpdatePending = true; maybeApplyWebUpdate(); };
+
+function showApkBanner(info) {
+  if (!info || !info.available) return;
+  $('#upd-text').textContent = 'New app version ' + (info.versionName || info.versionCode) + ' is ready.';
+  $('#upd-go').disabled = false;
+  $('#upd-banner').classList.remove('hidden');
+}
+window.onApkUpdate = showApkBanner;
+window.onApkProgress = (p, msg) => {
+  const t = $('#upd-text'), b = $('#upd-go');
+  $('#upd-banner').classList.remove('hidden');
+  if (p === -1) { t.textContent = 'Update download failed' + (msg ? ': ' + msg : '') + '. Try again.'; b.disabled = false; }
+  else if (p === -2) { t.textContent = 'Turn on "Allow from this source" for Techmanic Dialer, press back, then tap Update again.'; b.disabled = false; }
+  else if (p >= 100) { t.textContent = 'Tap Install on the next screen.'; b.disabled = false; }
+  else t.textContent = 'Downloading update… ' + (p >= 0 ? p + '%' : '');
+};
+$('#upd-go').onclick = () => {
+  if (!HAS('installApk')) return;
+  $('#upd-go').disabled = true;
+  $('#upd-text').textContent = 'Downloading update…';
+  Android.installApk();
+};
+$('#m-update').onclick = () => {
+  $('#menu').classList.add('hidden');
+  if (!HAS('checkUpdates')) return toast("This version can't update itself. Install the latest app from the downloads page.", 'err');
+  Android.checkUpdates();
+  toast('Checking for updates…');
+};
+
 /* Start */
 (async () => {
   $('#q-auto').checked = LS.get('dl_auto', true);
-  if (NATIVE) $('#m-ver').textContent = 'Version ' + Android.version();
+  if (NATIVE) $('#m-ver').textContent = 'Version ' + Android.version() + (HAS('webVersion') ? ' · screens v' + Android.webVersion() : '');
+  if (HAS('booted')) Android.booted();
+  if (HAS('apkUpdate')) { try { showApkBanner(JSON.parse(Android.apkUpdate())); } catch (e) { } }
+  if (HAS('webUpdateReady') && Android.webUpdateReady()) webUpdatePending = true;
   if (session) {
     if (!await refreshToken() && navigator.onLine) { session = null; LS.del('dl_session'); show('login'); return; }
     await goHome(true);
