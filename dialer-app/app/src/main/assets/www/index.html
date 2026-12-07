@@ -32,6 +32,7 @@
     <button id="m-refresh">↻ Refresh</button>
     <button id="m-perms">🔐 Phone permissions</button>
     <button id="m-gap">⏱ Time to read before each call</button>
+    <button id="m-portfolio">💬 Example site link for WhatsApp</button>
     <button id="m-target">🎯 Change daily target</button>
     <button id="m-update">⟳ Check for updates</button>
     <button id="m-logout">⎋ Sign out</button>
@@ -144,6 +145,14 @@
     </div>
     <label id="o-cb-wrap" class="hidden">Call back on<input id="o-cb" type="datetime-local"></label>
     <label>Note (optional)<textarea id="o-note" rows="3" placeholder="What did they say?"></textarea></label>
+    <div id="o-wa" class="wa-box hidden">
+      <label class="check"><input id="o-wa-on" type="checkbox"> 💬 Send a WhatsApp after saving</label>
+      <div id="o-wa-body">
+        <textarea id="o-wa-text" rows="5"></textarea>
+        <div class="wa-tools"><button id="o-wa-default" class="link" type="button">Save as my default</button> · <button id="o-wa-reset" class="link" type="button">Reset</button></div>
+      </div>
+      <div class="muted small" id="o-wa-hint"></div>
+    </div>
     <button id="o-save" class="btn primary big" disabled>Save &amp; next</button>
     <div id="o-auto" class="muted small center"></div>
   </div>
@@ -163,5 +172,6 @@
 
 <script src="app.js"></script>
 <script src="profile.js"></script>
+<script src="whatsapp.js"></script>
 </body>
 </html>

@@ -92,3 +92,8 @@ pre{white-space:pre-wrap;font:inherit;font-size:13.5px;margin:8px 0 0;color:var(
 .hist li{padding:7px 9px;background:var(--card);border-radius:9px}
 .hist li div{margin-top:2px;color:var(--text);opacity:.85}
 #v-dial .actions{position:sticky;bottom:0;margin:0;padding:12px 14px 14px;background:linear-gradient(to bottom,rgba(13,17,23,0),var(--bg) 22%)}
+
+/* WhatsApp follow-up */
+.wa-box{margin-top:12px;padding:12px;border:1px solid rgba(37,211,102,.35);border-radius:12px;background:rgba(37,211,102,.06)}
+.wa-box textarea{margin-top:8px;width:100%;font-size:14px}
+.wa-tools{margin-top:6px;font-size:12.5px;color:var(--muted)}

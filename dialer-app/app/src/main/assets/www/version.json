@@ -1,11 +1,12 @@
 {
-  "web": 4,
+  "web": 5,
   "minNative": 1,
   "files": [
     "index.html",
     "app.js",
     "app.css",
-    "profile.js"
+    "profile.js",
+    "whatsapp.js"
   ],
-  "notes": "Pre-call profile: category, facts, lookups, talking points, history; read time before auto-dial"
+  "notes": "WhatsApp follow-up after each call"
 }
