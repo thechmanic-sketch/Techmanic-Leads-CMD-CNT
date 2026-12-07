@@ -10,7 +10,7 @@
   window.__tmFb = true;
 
   const S = chrome.storage.local;
-  const K = { on: 'tm_fb_on', send: 'tm_fb_autosend', log: 'tm_fb_autolog', more: 'tm_fb_seemore', book: 'tm_fb_log', skip: 'tm_fb_skip' };
+  const K = { on: 'tm_fb_on', send: 'tm_fb_autosend', log: 'tm_fb_autolog', more: 'tm_fb_seemore', book: 'tm_fb_log', skip: 'tm_fb_skip', ocr: 'tm_fb_readpics' };
   const SOCIAL = /facebook\.com|fb\.com|fb\.me|instagram\.com|wa\.me|whatsapp\.com|messenger\.com|m\.me|tiktok\.com|linktr\.ee|youtube\.com|youtu\.be/i;
 
   /* Industry guess from the words in the advert. First match wins, so specific trades come first. */
@@ -42,7 +42,7 @@
     ['Retail', /shop|store|wholesale|stock available|supplier/i]
   ];
 
-  let on = true, autoSend = false, autoLog = true, seeMore = true;
+  let on = true, autoSend = false, autoLog = true, seeMore = true, readPics = true;
   let saved = new Set();   // phones / emails already in the extension's list
   let skipped = new Set(); // phones / emails you deleted with ✕ (not logged again)
   let found = 0, loggedNow = 0;
@@ -60,12 +60,13 @@
   }
 
   async function loadState() {
-    const d = await S.get([K.on, K.send, K.log, K.more, TM.LEADS_KEY, K.book, K.skip]);
+    const d = await S.get([K.on, K.send, K.log, K.more, K.ocr, TM.LEADS_KEY, K.book, K.skip]);
     skipped = new Set(d[K.skip] || []);
     on = d[K.on] !== false;
     autoSend = d[K.send] === true;
     autoLog = d[K.log] !== false;
     seeMore = d[K.more] !== false;
+    readPics = d[K.ocr] !== false;
     saved = new Set([...(d[TM.LEADS_KEY] || []), ...(d[K.book] || [])].flatMap(keysOfLead));
   }
 
@@ -150,7 +151,50 @@
         const m = a.match(/(?:text that says|text which says|that says)[\s:]*["“'‘]?([\s\S]+?)["”'’]?\s*$/i);
         return m ? m[1].trim() : '';
       })
-      .filter(Boolean).join('\n');
+      .filter(Boolean).concat(art.dataset && art.dataset.tmOcr ? [art.dataset.tmOcr] : []).join('\n');
+  }
+
+  /* ---------- reading the pictures ourselves ----------
+     Facebook rarely describes advert pictures, so the words on them (often the phone number)
+     are read by the extension's own picture reader, on this computer. Only for posts with
+     no number in the text, one post at a time. */
+  function pictureUrls(art) {
+    return [...new Set([...art.querySelectorAll('img')]
+      .filter(i => { const c = i.closest('[role="article"]'); return !c || c === art; })
+      .filter(i => { const r = i.getBoundingClientRect(); return r.width >= 140 && r.height >= 100; })
+      .map(i => i.currentSrc || i.src)
+      .filter(u => /^https:\/\/[^/]*(fbcdn\.net|facebook\.com)\//.test(u)))].slice(0, 4);
+  }
+  const ocrQueue = [];
+  let ocrBusy = false;
+  function wantOcr(art) {
+    if (art.dataset.tmOcrState || !pictureUrls(art).length) return false;
+    art.dataset.tmOcrState = 'wait';
+    ocrQueue.push(art);
+    nextOcr();
+    return true;
+  }
+  async function ocrPost(art) {
+    const urls = pictureUrls(art);
+    if (!urls.length) { art.dataset.tmOcrState = 'none'; return ''; }
+    art.dataset.tmOcrState = 'busy';
+    updateChip(art);
+    let r;
+    try { r = await chrome.runtime.sendMessage({ cmd: 'ocr', urls }); } catch (e) { r = { error: e.message }; }
+    const text = r && r.results ? r.results.map(x => x.text).filter(Boolean).join('\n') : '';
+    art.dataset.tmOcr = text.slice(0, 2000);
+    art.dataset.tmOcrState = r && r.error ? 'fail' : 'done';
+    delete art.dataset.tmFb;   // look at this post again with the picture's words
+    return text;
+  }
+  async function nextOcr() {
+    if (ocrBusy) return;
+    // the post nearest your screen first
+    ocrQueue.sort((a, b) => Math.abs(a.getBoundingClientRect().top) - Math.abs(b.getBoundingClientRect().top));
+    const art = ocrQueue.shift();
+    if (!art) return;
+    ocrBusy = true;
+    try { if (art.isConnected) await ocrPost(art); } finally { ocrBusy = false; schedule(); nextOcr(); }
   }
 
   function postText(art, who) {
@@ -262,12 +306,33 @@
   /* Posts with no number we could read (often the number is only in a picture):
      a small "log by hand" button, so you can type it in. */
   function addChip(art) {
-    if (art.querySelector(':scope > .tm-fb-bar')) return;
+    if (art.querySelector(':scope > .tm-fb-bar')) { updateChip(art); return; }
     const chip = document.createElement('div');
     chip.className = 'tm-fb-bar tm-fb-chip';
-    chip.innerHTML = '<span class="tm-fb-logo">TM</span><span class="tm-fb-muted">No number found in the text.</span><button class="tm-fb-edit">✍ Log by hand</button>';
-    chip.querySelector('button').onclick = e => { e.preventDefault(); e.stopPropagation(); openForm(readPost(art)); };
+    chip.innerHTML = '<span class="tm-fb-logo">TM</span><span class="tm-fb-muted"></span><button class="tm-fb-pic">🖼️ Read picture</button><button class="tm-fb-edit">✍ Log by hand</button>';
+    chip.querySelector('.tm-fb-edit').onclick = e => { e.preventDefault(); e.stopPropagation(); openForm(readPost(art), art); };
+    chip.querySelector('.tm-fb-pic').onclick = async e => {
+      e.preventDefault(); e.stopPropagation();
+      delete art.dataset.tmOcrState;
+      const i = ocrQueue.indexOf(art); if (i >= 0) ocrQueue.splice(i, 1);
+      await ocrPost(art); schedule();
+    };
     art.appendChild(chip);
+    updateChip(art);
+  }
+  function updateChip(art) {
+    const chip = art.querySelector(':scope > .tm-fb-chip');
+    if (!chip || chip.dataset.sig === 'skip') return;
+    const st = art.dataset.tmOcrState || '';
+    const pics = st ? st !== 'none' : pictureUrls(art).length > 0;
+    const msg = st === 'wait' ? 'No number in the text. 🖼️ Waiting to read the picture…'
+      : st === 'busy' ? 'No number in the text. 🖼️ Reading the picture…'
+      : st === 'done' ? 'No number in the text or the picture.'
+      : st === 'fail' ? 'No number in the text. The picture could not be read.'
+      : 'No number found in the text.';
+    const m = chip.querySelector('.tm-fb-muted'); if (m && m.textContent !== msg) m.textContent = msg;
+    const b = chip.querySelector('.tm-fb-pic');
+    if (b) b.style.display = pics && st !== 'wait' && st !== 'busy' && st !== 'done' ? '' : 'none';
   }
 
   function scan() {
@@ -276,12 +341,16 @@
     let count = 0;
     const toLog = [];
     for (const art of list) {
-      if (art.dataset.tmFb === 'none' && !(seeMore && seeMoreButton(art))) continue;
+      if (art.dataset.tmFb === 'none' && !(seeMore && seeMoreButton(art))) { updateChip(art); continue; }
       const p = readPost(art);
       // wait for "See more" to open before deciding / logging
       const waiting = seeMore && !art.dataset.tmMore && seeMoreButton(art);
       if (!p.hasContact) {
-        if (!waiting && (p.text.length > 40 || art.querySelector('img[alt]'))) { art.dataset.tmFb = 'none'; addChip(art); }
+        if (!waiting && (p.text.length > 40 || art.querySelector('img[alt]'))) {
+          art.dataset.tmFb = 'none';
+          if (readPics && !p.emails.length) wantOcr(art);
+          addChip(art);
+        }
         continue;
       }
       const chip = art.querySelector(':scope > .tm-fb-chip');
@@ -313,7 +382,7 @@
         bar.innerHTML = barHtml(p, done);
         const btn = bar.querySelector('.tm-fb-save');
         if (btn) btn.onclick = e => { e.preventDefault(); e.stopPropagation(); saveLeads([readPost(art)]); };
-        bar.querySelector('.tm-fb-edit').onclick = e => { e.preventDefault(); e.stopPropagation(); openForm(readPost(art)); };
+        bar.querySelector('.tm-fb-edit').onclick = e => { e.preventDefault(); e.stopPropagation(); openForm(readPost(art), art); };
         bar.querySelector('.tm-fb-del').onclick = e => { e.preventDefault(); e.stopPropagation(); removeLog(keysOf(readPost(art))); };
       }
       art.dataset.tmFb = 'ad';
@@ -480,7 +549,7 @@
     if (panel) panel.style.visibility = '';
   }
 
-  function openForm(p) {
+  function openForm(p, art) {
     closeForm();
     p = Object.assign(emptyPost(), p || {});
     const f = document.createElement('div');
@@ -497,6 +566,7 @@
       '<div class="tm-fb-two">' + field('industry', 'Industry', 'list="tm-fb-inds"') + field('area', 'Area') + '</div>' +
       '<label>What they do<textarea name="desc" rows="5"></textarea></label>' +
       '<datalist id="tm-fb-inds">' + INDUSTRIES.map(i => '<option value="' + esc(i[0]) + '">').join('') + '</datalist>' +
+      (art && pictureUrls(art).length ? '<button data-pic class="tm-fb-picbtn">🖼️ Read the words on the picture</button>' : '') +
       '<div class="tm-fb-err"></div>' +
       '<div class="tm-fb-btns"><button data-save class="tm-fb-main">Save lead</button><button data-x>Cancel</button></div>' +
       '</div>';
@@ -511,6 +581,25 @@
     f.addEventListener('click', e => {
       if (e.target.closest('[data-x]')) { e.preventDefault(); closeForm(); }
       if (e.target.closest('[data-save]')) { e.preventDefault(); saveForm(f, p); }
+      const pb = e.target.closest('[data-pic]');
+      if (pb && art) {
+        e.preventDefault();
+        pb.disabled = true; pb.textContent = '🖼️ Reading the picture…';
+        delete art.dataset.tmOcrState;
+        ocrPost(art).then(text => {
+          if (!f.isConnected) return;
+          if (!text) { pb.textContent = 'No words found on the picture'; return; }
+          pb.textContent = '✓ Picture read: empty boxes filled in';
+          const np = readPost(art);
+          const fill = (n, v) => { const el = f.querySelector('[name="' + n + '"]'); if (el && !el.value.trim() && v) el.value = v; };
+          fill('phone', np.phone); fill('whatsapp', np.whatsapp !== np.phone ? np.whatsapp : '');
+          fill('other', np.phones.filter(x => x !== np.phone && x !== np.whatsapp).join(', '));
+          fill('email', np.emails.join(', ')); fill('business', np.business); fill('industry', np.industry); fill('area', np.area);
+          const d = f.querySelector('[name="desc"]');
+          if (d && !d.value.includes('[Text in the picture]')) d.value = (d.value ? d.value + '\n' : '') + '[Text in the picture] ' + text.replace(/\n/g, ' ');
+          schedule();
+        });
+      }
     });
     document.documentElement.appendChild(f);
     if (panel) panel.style.visibility = 'hidden';
@@ -581,7 +670,7 @@
     if (type !== 'click') return;
     const t = targetAt(e.target);
     stopPick();
-    if (t) openForm(readPost(t));
+    if (t) openForm(readPost(t), t);
   }, true));
   document.addEventListener('keydown', e => {
     if (e.target && e.target.closest && e.target.closest('#tm-fb-form')) return;
@@ -595,7 +684,7 @@
       const anchor = sel && s.anchorNode ? (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement) : document.elementFromPoint(mouseX, mouseY);
       const t = targetAt(anchor);
       const base = t ? readPost(t) : emptyPost();
-      openForm(sel ? fromText(sel, base) : base);
+      openForm(sel ? fromText(sel, base) : base, t);
     }
   }, true);
 
@@ -625,6 +714,7 @@
       if (t.id === 'tm-fb-auto') { autoSend = t.checked; await S.set({ [K.send]: autoSend }); }
       if (t.id === 'tm-fb-log') { autoLog = t.checked; await S.set({ [K.log]: autoLog }); schedule(); }
       if (t.id === 'tm-fb-more') { seeMore = t.checked; await S.set({ [K.more]: seeMore }); schedule(); }
+      if (t.id === 'tm-fb-pics') { readPics = t.checked; await S.set({ [K.ocr]: readPics }); if (!readPics) ocrQueue.length = 0; schedule(); }
     });
   }
 
@@ -652,6 +742,7 @@
             (last ? '<ul class="tm-fb-last">' + last + '</ul>' : '') +
             box('tm-fb-log', autoLog, 'Log adverts automatically as I scroll') +
             box('tm-fb-more', seeMore, 'Open “See more” on long posts') +
+            box('tm-fb-pics', readPics, 'Read numbers on pictures') +
             box('tm-fb-auto', autoSend, 'Send to CRM as I log') +
             '<div class="tm-fb-btns"><button data-act="pick" class="' + (picking ? 'tm-fb-on' : '') + '">🎯 Pick a post</button><button data-act="add">➕ Add by hand</button></div>' +
             '<div class="tm-fb-muted">Tip: highlight text with the mouse, then press <b>Alt+L</b>.</div>' +
@@ -700,6 +791,8 @@
 .tm-fb-acts .tm-fb-save,.tm-fb-acts .tm-fb-done{margin-left:0}
 .tm-fb-edit,.tm-fb-del{cursor:pointer;border:0;border-radius:8px;padding:5px 9px;font:600 12.5px system-ui,sans-serif;background:#1e3a5f;color:#e8f0ff}
 .tm-fb-del{background:#3f1d24;color:#fca5a5}
+.tm-fb-pic{cursor:pointer;border:0;border-radius:8px;padding:5px 9px;font:600 12.5px system-ui,sans-serif;background:#1e3a5f;color:#e8f0ff}
+#tm-fb-form .tm-fb-picbtn{cursor:pointer;border:1px dashed #22c55e;border-radius:8px;padding:7px;font:600 12.5px system-ui,sans-serif;background:#0f2540;color:#86efac}
 .tm-fb-del:hover{background:#7f1d1d;color:#fff}
 .tm-fb-chip{display:flex;align-items:center;gap:8px;padding:5px 10px;opacity:.85}
 .tm-fb-chip .tm-fb-muted{color:#8aa4c4;flex:1}
@@ -746,5 +839,5 @@ html.tm-fb-picking, html.tm-fb-picking *{cursor:crosshair !important}
     });
   })();
 
-  window.__tmFbTest = { readPost, posts, phonesIn, guessArea, guessIndustry, nameFromText, scan, saveLeads, openForm, removeLog, startPick, imageText };
+  window.__tmFbTest = { readPost, posts, phonesIn, guessArea, guessIndustry, nameFromText, scan, saveLeads, openForm, removeLog, startPick, imageText, pictureUrls, ocrPost };
 })();

@@ -497,7 +497,35 @@ async function watchdog() {
 chrome.alarms.onAlarm.addListener(a => { if (a.name === 'tm_watch') watchdog().catch(() => {}); });
 chrome.alarms.get('tm_watch').then(a => { if (!a) chrome.alarms.create('tm_watch', { periodInMinutes: 1 }); });
 
+
+/* ---------- reading the words on advert pictures (Facebook) ----------
+   Done in a hidden extension page (ocr/ocr.html) with Tesseract.js, on this computer.
+   One picture set at a time, so the computer is not slowed down. */
+let ocrChain = Promise.resolve();
+let ocrIdle = null;
+async function ensureOcrPage() {
+  const has = chrome.runtime.getContexts ? (await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length > 0 : false;
+  if (!has) {
+    try {
+      await chrome.offscreen.createDocument({ url: "ocr/ocr.html", reasons: ["WORKERS"], justification: "Read the words printed on advert pictures" });
+    } catch (e) { if (!/single offscreen|already/i.test(e.message)) throw e; }
+  }
+}
+function readPictures(urls) {
+  const job = ocrChain.then(async () => {
+    clearTimeout(ocrIdle);
+    await ensureOcrPage();
+    const r = await chrome.runtime.sendMessage({ target: "tm-ocr", urls });
+    // close the reader after a few quiet minutes to give the memory back
+    ocrIdle = setTimeout(() => chrome.offscreen.closeDocument().catch(() => {}), 5 * 60 * 1000);
+    return r || { error: "the picture reader did not answer" };
+  });
+  ocrChain = job.catch(() => {});
+  return job;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.target === "tm-ocr") return false; // meant for the picture reader page
   (async () => {
     switch (msg && msg.cmd) {
       case 'whoami': return { tabId: sender.tab ? sender.tab.id : null };
@@ -505,6 +533,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'signOut': await chrome.storage.local.remove(SESSION_KEY); return { ok: true };
       case 'session': { const s = await getSession(); return { email: s && s.user ? s.user.email : null }; }
       case 'send': sendToCrm(); return { ok: true };
+      case 'ocr': return readPictures((msg.urls || []).filter(u => String(u).startsWith('https://')));
       case 'enrichLoad': return enrichLoad(msg);
       case 'enrichSave': return enrichSave(msg.lead, msg.place, msg.match, msg.reason);
       case 'reviewLoad': return reviewLoad(msg);
