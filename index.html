@@ -1423,7 +1423,8 @@ async function changeStatus(id,status){
   const ok=await dbUpdateLead(id,patch);
   if(ok){logActivity(id,'Status → '+status);renderAll();toast('Status → '+status);}
 }
-function isDuplicate(phone){if(!phone)return false;const clean=phone.replace(/\D/g,'');return LEADS.some(l=>(l.phone||l.whatsapp||'').replace(/\D/g,'')===clean&&clean.length>6);}
+/* Same number in any format (082…, +27 82…, 27 82…), checked against both phone and WhatsApp of every lead. Returns the matching lead or null. */
+function isDuplicate(phone,exceptId){const n=normPhoneZA(phone);if(!n||n.length<9)return null;return LEADS.find(l=>l.id!==exceptId&&(normPhoneZA(l.phone)===n||normPhoneZA(l.whatsapp)===n))||null;}
 
 /* LIVE REFRESH
    Every 15 seconds (while this tab is visible) re-read leads, invoices and quotes
@@ -1684,7 +1685,8 @@ $('#save-lead-btn').onclick=async()=>{
   const name=$('#e-name').value.trim();
   if(!name){toast('Business name is required','err');return;}
   const phone=$('#e-phone').value.trim();
-  if(!editId&&isDuplicate(phone)){if(!confirm('Phone already exists. Add anyway?'))return;}
+  {const wa=$('#e-whatsapp').value.trim();const dup=isDuplicate(phone,editId)||isDuplicate(wa,editId);
+   if(dup&&!confirm('This number is already in the CRM as "'+dup.business_name+'"'+(dup.location?' ('+dup.location+')':'')+'. Save anyway?'))return;}
   const row={business_name:name,industry:$('#e-industry').value.trim()||null,location:$('#e-location').value.trim()||null,phone:phone||null,whatsapp:$('#e-whatsapp').value.trim()||null,website:$('#e-website').value.trim()||null,website_status:$('#e-ws').value,lead_score:$('#e-score').value,source:$('#e-source').value,status:$('#e-status').value,notes:$('#e-notes').value.trim()||null,sample_url:$('#e-sample')?.value.trim()||null,assigned_to:$('#e-assigned')?.value||null,follow_up_date:$('#e-followup')?.value?new Date($('#e-followup').value).toISOString():null};
   if(editId){const ok=await dbUpdateLead(editId,row);if(ok){logActivity(editId,'Lead updated');toast('Lead updated');hideModal('m-edit');renderAll();}}
   else{const r=await dbInsertLead(row);if(r){toast('Lead added');hideModal('m-edit');}}
