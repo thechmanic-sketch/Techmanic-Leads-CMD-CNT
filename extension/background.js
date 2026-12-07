@@ -123,6 +123,77 @@ async function sendToCrm() {
   }
 }
 
+/* ================= Fill in CRM leads =================
+   Leads already in the CRM that have no Google Maps details yet. */
+
+async function enrichLoad(opts) {
+  const s = await getSession();
+  if (!s) return { error: 'Sign in to the CRM first (bottom of this window).' };
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const r = await sb('/rest/v1/leads?select=id,business_name,location,phone,whatsapp,notes,status,do_not_call&order=created_at.asc', { headers: { Range: from + '-' + (from + 999) } });
+    if (!r.ok) return { error: 'Could not read CRM leads (' + r.status + ')' };
+    const part = await r.json();
+    rows.push(...part);
+    if (part.length < 1000) break;
+  }
+  const retry = opts && opts.retryNotFound;
+  const todo = rows.filter(l => l.business_name && !l.do_not_call && l.status !== 'Lost' &&
+    !/Maps:\s*https?:\/\//i.test(l.notes || '') && (retry || !/\[Maps\] not found/i.test(l.notes || '')));
+  return {
+    total: rows.length,
+    queue: todo.map(l => ({ id: l.id, name: l.business_name, location: l.location || '', phone: l.phone || '', whatsapp: l.whatsapp || '' }))
+  };
+}
+
+async function enrichSave(lead, place, match, reason) {
+  const s = await getSession();
+  if (!s) return { error: 'not signed in' };
+  const actor = (s.user && s.user.email || 'extension').split('@')[0];
+  const r = await sb('/rest/v1/leads?id=eq.' + lead.id + '&select=*');
+  const cur = r.ok ? (await r.json())[0] : null;
+  if (!cur) return { error: 'lead not found' };
+  const stamp = new Date().toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+  let notes = (cur.notes || '').replace(/\n?\[Maps\] not found[^\n]*/gi, '').trim();
+  const patch = {};
+
+  if (!place) {
+    // Remember the miss so the next run skips it (unless "retry" is ticked).
+    patch.notes = (notes + '\n[Maps] not found (' + (reason || 'no match') + ', ' + stamp + ')').trim();
+  } else {
+    const lines = [];
+    if (place.rating != null) lines.push('Rating ' + place.rating + (place.reviews != null ? ' (' + place.reviews + ' reviews)' : ''));
+    if (place.address && !/Address:/i.test(notes)) lines.push('Address: ' + place.address);
+    if (place.maps_url) lines.push('Maps: ' + place.maps_url);
+    if (place.closed) lines.push('⚠ Google Maps says this business is permanently closed (' + stamp + ')');
+    // Details go first (the dialer reads them), earlier notes and call history stay below.
+    notes = notes.replace(/^Rating [^\n]*\n?/im, '');
+    patch.notes = (lines.join('\n') + (notes ? '\n' + notes : '')).trim();
+    if (!cur.industry && place.category) patch.industry = place.category;
+    if (!cur.location && place.address) patch.location = TM.areaFromAddress(place.address);
+    const pw = TM.normPhone(place.phone);
+    if (!cur.whatsapp && TM.isMobile(TM.normPhone(cur.phone))) patch.whatsapp = TM.normPhone(cur.phone);
+    else if (!cur.whatsapp && pw && TM.isMobile(pw) && match === 'phone') patch.whatsapp = pw;
+    if (place.website && !cur.website) {
+      patch.website = place.website;
+      patch.website_status = TM.websiteStatus(place.website);
+    }
+    const score = TM.leadScore({ website: place.website || cur.website, rating: place.rating, reviews: place.reviews });
+    if (patch.website_status === 'Has Website') patch.lead_score = 'Cold';
+    else if (score && (!cur.lead_score || cur.lead_score === 'Warm')) patch.lead_score = score;
+  }
+
+  const u = await sb('/rest/v1/leads?id=eq.' + lead.id, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) });
+  if (!u.ok) { const e = await u.json().catch(() => ({})); return { error: e.message || ('HTTP ' + u.status) }; }
+  if (place) {
+    await sb('/rest/v1/activities', {
+      method: 'POST', headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ lead_id: lead.id, type: 'action', detail: actor + ': Profile filled from Google Maps' + (place.rating != null ? ' (⭐ ' + place.rating + (place.reviews != null ? ', ' + place.reviews + ' reviews' : '') + ')' : '') + (patch.website ? ' · website found: ' + patch.website : '') })
+    }).catch(() => {});
+  }
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     switch (msg && msg.cmd) {
@@ -131,6 +202,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'signOut': await chrome.storage.local.remove(SESSION_KEY); return { ok: true };
       case 'session': { const s = await getSession(); return { email: s && s.user ? s.user.email : null }; }
       case 'send': sendToCrm(); return { ok: true };
+      case 'enrichLoad': return enrichLoad(msg);
+      case 'enrichSave': return enrichSave(msg.lead, msg.place, msg.match, msg.reason);
       default: return null;
     }
   })().then(reply, e => reply({ error: e.message }));

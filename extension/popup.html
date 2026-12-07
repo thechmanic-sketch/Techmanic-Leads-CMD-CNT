@@ -62,6 +62,26 @@
   <div id="skips" class="tiny"></div>
 </section>
 
+<!-- FILL IN CRM LEADS -->
+<section id="enrich" class="card">
+  <h2>Fill in CRM leads</h2>
+  <p class="hint">Looks up the leads already in your CRM on Google Maps and adds their rating, reviews, address, Maps link and website. Run it on a Google Maps tab and leave the tab open.</p>
+  <div class="row two">
+    <label>Speed<select id="en-speed"><option value="normal">Normal</option><option value="careful">Careful</option></select></label>
+    <label>How many<select id="en-max"><option value="25">Test: 25</option><option value="100">100</option><option value="100000" selected>All</option></select></label>
+  </div>
+  <label class="check"><input id="en-retry" type="checkbox"> Also retry leads not found last time</label>
+  <div class="row buttons">
+    <button id="en-start" class="btn primary">🔎 Fill in leads</button>
+    <button id="en-pause" class="btn hidden">⏸ Pause</button>
+    <button id="en-resume" class="btn hidden">▶ Resume</button>
+    <button id="en-stop" class="btn ghost hidden">■ Stop</button>
+  </div>
+  <div id="en-job" class="msg"></div>
+  <div class="bar"><div id="en-bar"></div></div>
+  <div id="en-counts" class="tiny"></div>
+</section>
+
 <!-- COLLECTED -->
 <section class="card">
   <h2>Collected leads</h2>

@@ -65,6 +65,7 @@ $('#gen').onclick = () => {
 };
 
 $('#start').onclick = async () => {
+  if ((await eState()).running) return msg($('#job'), '"Fill in CRM leads" is running. Pause it first.', 'err');
   const queue = $('#queue').value.split('\n').map(s => s.trim()).filter(Boolean);
   const tab = await activeTab();
   if (!queue.length && !isMaps(tab.url)) return msg($('#job'), 'Open a Google Maps search first, or type searches above.', 'err');
@@ -191,6 +192,59 @@ $('#fb-save').onclick = async () => {
   render();
 };
 
+/* ---------- fill in CRM leads ---------- */
+async function eState() { return (await S.get('tm_enrich')).tm_enrich || {}; }
+async function eSet(patch) { const s = Object.assign(await eState(), patch, { updated: Date.now() }); await S.set({ tm_enrich: s }); return s; }
+async function ePoke(tabId) { try { await chrome.tabs.sendMessage(tabId, { cmd: 'enrichTick' }); } catch (e) {} }
+
+async function renderEnrich() {
+  const e = await eState();
+  const n = (e.queue || []).length, i = e.idx || 0, c = e.counts || {};
+  let line = e.message || 'Ready.';
+  if ((e.running || e.paused) && n) line = 'Lead ' + Math.min(i + 1, n) + ' of ' + n + ' · ' + line;
+  msg($('#en-job'), line, e.paused ? 'err' : (e.finished && !e.running ? 'ok' : ''));
+  $('#en-bar').style.width = n ? Math.round(100 * i / n) + '%' : '0';
+  $('#en-counts').textContent = (c.filled || c.notFound || c.failed)
+    ? 'Filled in ' + (c.filled || 0) + ' · not found ' + (c.notFound || 0) + (c.failed ? ' · save failed ' + c.failed : '') + (e.last ? ' · last: ' + e.last : '')
+    : '';
+  $('#en-start').classList.toggle('hidden', !!e.running || !!e.paused);
+  $('#en-pause').classList.toggle('hidden', !e.running);
+  $('#en-resume').classList.toggle('hidden', !e.paused);
+  $('#en-stop').classList.toggle('hidden', !e.running && !e.paused);
+}
+
+$('#en-start').onclick = async () => {
+  const st = await state();
+  if (st.running) return msg($('#en-job'), 'A Maps batch is running. Pause it first.', 'err');
+  let tab = await activeTab();
+  if (!isMaps(tab.url)) {
+    // e.g. the popup was opened in its own tab: use a Maps tab in this window
+    const [m] = await chrome.tabs.query({ currentWindow: true, url: ['https://www.google.com/maps/*', 'https://www.google.co.za/maps/*'] });
+    if (m) tab = m;
+  }
+  if (!isMaps(tab.url)) return msg($('#en-job'), 'Open a Google Maps tab first (google.com/maps), then press this again.', 'err');
+  msg($('#en-job'), 'Reading your CRM leads…');
+  const r = await chrome.runtime.sendMessage({ cmd: 'enrichLoad', retryNotFound: $('#en-retry').checked });
+  if (!r || r.error) return msg($('#en-job'), (r && r.error) || 'Could not read the CRM', 'err');
+  const queue = r.queue.slice(0, parseInt($('#en-max').value, 10));
+  if (!queue.length) return msg($('#en-job'), 'All ' + r.total + ' CRM leads already have Maps details ✓', 'ok');
+  await eSet({ running: true, paused: false, finished: null, queue, idx: 0, onPage: false, tabId: tab.id, speed: $('#en-speed').value, counts: {}, last: '', message: 'Starting: ' + queue.length + ' of ' + r.total + ' leads need details' });
+  await ePoke(tab.id);
+  renderEnrich();
+};
+$('#en-pause').onclick = async () => { await eSet({ running: false, paused: true, message: 'Paused' }); renderEnrich(); };
+$('#en-stop').onclick = async () => { await eSet({ running: false, paused: false, message: 'Stopped' }); renderEnrich(); };
+$('#en-resume').onclick = async () => {
+  const e = await eState();
+  let tab = null;
+  try { tab = e.tabId ? await chrome.tabs.get(e.tabId) : null; } catch (x) {}
+  if (!tab || !isMaps(tab.url)) tab = await activeTab();
+  if (!isMaps(tab.url)) return msg($('#en-job'), 'Open a Google Maps tab, then press Resume.', 'err');
+  await eSet({ running: true, paused: false, onPage: false, tabId: tab.id, message: 'Resuming…' });
+  await ePoke(tab.id);
+  renderEnrich();
+};
+
 /* ---------- start-up ---------- */
 (async () => {
   const saved = (await S.get('tm_settings')).tm_settings;
@@ -198,6 +252,7 @@ $('#fb-save').onclick = async () => {
   const tab = await activeTab();
   if (tab && isFb(tab.url)) $('#fb').classList.remove('hidden');
   render();
+  renderEnrich();
   renderAuth();
 })();
-chrome.storage.onChanged.addListener(render);
+chrome.storage.onChanged.addListener(() => { render(); renderEnrich(); });

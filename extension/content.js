@@ -295,11 +295,123 @@
     }
   }
 
+  /* ================= FILL IN CRM LEADS =================
+     Looks up leads that are already in the CRM (but have no Maps details yet)
+     one by one: searches "name area", picks the matching business (same phone
+     number, or a very similar name), opens it and sends the details to the
+     background, which updates the lead. State lives in storage (tm_enrich). */
+  const EKEY = 'tm_enrich';
+  let ebusy = false;
+  async function eState() { return (await S.get(EKEY))[EKEY] || null; }
+  async function eSet(patch) { const cur = (await eState()) || {}; const n = Object.assign(cur, patch, { updated: Date.now() }); await S.set({ [EKEY]: n }); return n; }
+
+  const STOP = new Set(['the', 'and', 'pty', 'ltd', 'cc', 'inc', 'co', 'sa', 'za', 'south', 'africa', 'services', 'service', 'company', 'group', 'enterprises', 'trading']);
+  const tokens = s => String(s || '').toLowerCase().replace(/&/g, ' and ').split(/[^a-z0-9]+/).filter(w => w.length > 1 && !STOP.has(w));
+  function nameSim(a, b) {
+    const A = tokens(a), B = new Set(tokens(b));
+    if (!A.length || !B.size) return 0;
+    const hit = A.filter(w => B.has(w)).length;
+    return hit / Math.min(A.length, B.size);
+  }
+  const tail9 = p => TM.normPhone(p).slice(-9);
+
+  function judge(lead, place) {
+    if (!place || !place.name) return null;
+    const lp = tail9(lead.phone), lw = tail9(lead.whatsapp);
+    const pp = tail9(place.phone);
+    if (pp && pp.length === 9 && (pp === lp || pp === lw)) return 'phone';
+    const sim = nameSim(lead.name, place.name);
+    const areaOk = !lead.location || new RegExp(lead.location.split(/[ ,]/)[0].replace(/[^a-z]/gi, ''), 'i').test(place.address || '');
+    if (sim >= 0.99 && areaOk) return 'name';
+    if (sim >= 0.75 && areaOk && !pp) return 'name';
+    return null;
+  }
+
+  async function enrichOne(lead) {
+    // 1. the search may land straight on one business
+    if (!feed()) {
+      const p = await waitFor(() => readPlace(), 6000);
+      if (p) { await sleep(900); const q = readPlace() || p; const m = judge(lead, q); return m ? { place: q, match: m } : { reason: 'different business' }; }
+    }
+    // 2. otherwise pick the best card in the results list
+    const f = await waitFor(feed, 12000);
+    if (!f) return { reason: 'no results' };
+    await sleep(1200);
+    const cards = placeLinks().slice(0, 12).map(a => ({ a, card: readCard(a) })).filter(x => x.card && x.card.name);
+    if (!cards.length) return { reason: 'no results' };
+    const lp = tail9(lead.phone);
+    let best = cards.find(x => tail9(x.card.phone) && tail9(x.card.phone) === lp);
+    if (!best) {
+      const scored = cards.map(x => ({ x, s: nameSim(lead.name, x.card.name) })).sort((p, q) => q.s - p.s);
+      if (scored[0] && scored[0].s >= 0.75) best = scored[0].x;
+    }
+    if (!best) return { reason: 'not found' };
+    // 3. open it for the full details (address, website, review count)
+    best.a.scrollIntoView({ block: 'center' });
+    await sleep(300);
+    best.a.click();
+    let place = await waitFor(() => { const p = readPlace(); return p && norm(p.name) === norm(best.card.name) ? p : null; }, 12000);
+    if (place) { await sleep(900); place = readPlace() || place; }
+    else place = best.card;
+    place.maps_url = place.maps_url && /\/maps\/place\//.test(place.maps_url) ? place.maps_url : best.card.maps_url;
+    if (place.rating == null) place.rating = best.card.rating;
+    if (place.reviews == null) place.reviews = best.card.reviews;
+    if (!place.category) place.category = best.card.category;
+    const m = judge(lead, place);
+    return m ? { place, match: m } : { reason: 'different business' };
+  }
+
+  async function enrichTick() {
+    if (ebusy) return;
+    const st = await eState();
+    if (!st || !st.running) return;
+    const tab = await myTabId();
+    if (st.tabId && tab && st.tabId !== tab) return;
+    const lead = st.queue && st.queue[st.idx || 0];
+    if (!lead) { await eSet({ running: false, finished: Date.now(), message: 'Finished ✓' }); return; }
+    if (!st.onPage) {
+      await eSet({ onPage: true, message: 'Looking up ' + lead.name });
+      location.href = searchUrl([lead.name, lead.location].filter(Boolean).join(' '));
+      return;
+    }
+    ebusy = true;
+    try {
+      await sleep(2500);
+      if (blocked()) throw new Error('BLOCKED');
+      await eSet({ message: 'Reading ' + ((st.idx || 0) + 1) + ' of ' + st.queue.length + ': ' + lead.name });
+      const res = await enrichOne(lead);
+      if (blocked()) throw new Error('BLOCKED');
+      const out = await chrome.runtime.sendMessage({ cmd: 'enrichSave', lead, place: res.place || null, match: res.match || null, reason: res.reason || null });
+      const now = await eState();
+      if (!now || !now.running) return;
+      const counts = now.counts || {};
+      const k = res.place ? (out && out.ok ? 'filled' : 'failed') : 'notFound';
+      counts[k] = (counts[k] || 0) + 1;
+      const idx = (now.idx || 0) + 1;
+      const done = idx >= now.queue.length;
+      await eSet({ idx, counts, onPage: false, last: lead.name + ': ' + (res.place ? (out && out.ok ? 'filled (' + res.match + ' match)' : 'save failed') : res.reason),
+        running: !done, finished: done ? Date.now() : null, message: done ? 'Finished ✓' : 'Next lead…' });
+      if (done) return;
+      const speed = now.speed === 'careful' ? [5000, 9000] : [2500, 5000];
+      await jitter(speed[0], speed[1]);
+      if (idx % 25 === 0) { await eSet({ message: 'Short break (like a person would)…' }); await jitter(15000, 30000); }
+      ebusy = false;
+      return enrichTick();
+    } catch (e) {
+      if (String(e.message) === 'BLOCKED') await eSet({ running: false, paused: true, message: 'Google asked to check you are human. Solve it on the page, then press Resume.' });
+      else await eSet({ running: false, paused: true, message: 'Stopped by an error: ' + e.message + '. Press Resume to carry on.' });
+    } finally {
+      ebusy = false;
+    }
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg && msg.cmd === 'enrichTick') { enrichTick(); reply({ ok: true }); }
     if (msg && msg.cmd === 'tick') { tick(); reply({ ok: true }); }
     if (msg && msg.cmd === 'readCurrent') { reply(readPlace()); }
     return false;
   });
 
   tick();
+  enrichTick();
 })();
