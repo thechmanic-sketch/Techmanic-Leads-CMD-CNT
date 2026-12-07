@@ -260,6 +260,8 @@ function renderLead() {
   $('#d-score').textContent = sc; $('#d-score').className = 'pill ' + sc.toLowerCase();
   $('#d-ws').textContent = l.website_status || '';
   $('#d-name').textContent = l.business_name || '(no name)';
+  $('#d-cat').textContent = l.industry ? '🏷 ' + l.industry : '🏷 No category';
+  $('#d-cat').classList.toggle('none', !l.industry);
   $('#d-meta').textContent = [l.industry, l.location].filter(Boolean).join(' · ');
   $('#d-phone').textContent = normPhone(l.phone || l.whatsapp);
   const dc = daysAgo(l.last_contacted);
@@ -268,6 +270,7 @@ function renderLead() {
   $('#d-notes-wrap').classList.toggle('hidden', !l.notes);
   $('#d-script').textContent = 'Hi, is this ' + (l.business_name || 'the owner') + '? This is ' + (LS.get('dl_name', '') || me()) +
     ' from Techmanic — quick one: when people find you on Google Maps, where do you send them? A website, or just the pin?';
+  if (typeof renderProfile === 'function') renderProfile(l);
   stage('idle');
 }
 
@@ -286,7 +289,7 @@ function startSession() {
   if (NATIVE) Android.keepAwake(true);
   show('dial');
   renderLead();
-  if ($('#q-auto').checked) dial();
+  if ($('#q-auto').checked) countdown();
 }
 
 function stopSession() {
@@ -421,6 +424,7 @@ function saveOutcome() {
 
   // 3. activity (shows in the CRM timeline)
   queueOp({ table: 'activities', method: 'POST', row: { lead_id: l.id, type: 'action', detail: me() + ': ' + line } });
+  if (typeof profileForget === 'function') profileForget(l.id);
 
   if (!call.noCall) { stats.calls++; if ((dur || 0) > 0) stats.answered++; } if (!call.noCall) { stats.talk += dur || 0; if (outcome === 'Interested') stats.interested++; }
   if (stats.calls === target && !call.noCall) toast('🎯 Target hit: ' + target + ' calls today!');
@@ -435,7 +439,7 @@ function saveOutcome() {
 }
 
 function countdown() {
-  let n = LS.get('dl_gap', 5);
+  let n = LS.get('dl_gap', 10);
   stage('countdown');
   $('#d-cd').textContent = n;
   cdTimer = setInterval(() => {
@@ -473,6 +477,11 @@ $('#l-pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('#l-go'
 $('#h-menu').onclick = () => $('#menu').classList.toggle('hidden');
 $('#m-refresh').onclick = () => { $('#menu').classList.add('hidden'); goHome(true); };
 $('#m-perms').onclick = () => { $('#menu').classList.add('hidden'); if (NATIVE) Android.requestPermissions(); };
+$('#m-gap').onclick = () => {
+  $('#menu').classList.add('hidden');
+  const v = parseInt(prompt('Seconds to read the profile before each auto-dial (5–60)', LS.get('dl_gap', 10)), 10);
+  if (v >= 3 && v <= 120) { LS.set('dl_gap', v); toast('Next calls wait ' + v + ' seconds'); }
+};
 $('#m-target').onclick = () => {
   $('#menu').classList.add('hidden');
   const v = parseInt(prompt('Daily call target', target), 10);

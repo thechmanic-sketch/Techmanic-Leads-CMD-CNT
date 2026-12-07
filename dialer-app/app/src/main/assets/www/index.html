@@ -31,6 +31,7 @@
   <div id="menu" class="menu hidden">
     <button id="m-refresh">↻ Refresh</button>
     <button id="m-perms">🔐 Phone permissions</button>
+    <button id="m-gap">⏱ Time to read before each call</button>
     <button id="m-target">🎯 Change daily target</button>
     <button id="m-update">⟳ Check for updates</button>
     <button id="m-logout">⎋ Sign out</button>
@@ -84,11 +85,23 @@
     <div class="lead-top">
       <span id="d-score" class="pill"></span>
       <span id="d-ws" class="pill ghost"></span>
+      <span id="d-cat" class="pill cat"></span>
     </div>
     <h1 id="d-name"></h1>
     <div class="muted" id="d-meta"></div>
     <div class="phone" id="d-phone"></div>
     <div class="muted small" id="d-last"></div>
+    <div id="p-facts" class="facts"></div>
+    <div class="look">
+      <button class="btn small" data-look="maps">📍 Maps</button>
+      <button class="btn small" data-look="google">🔍 Google</button>
+      <button class="btn small" data-look="fb">Facebook</button>
+      <button class="btn small" data-look="web">🌐 Website</button>
+    </div>
+    <div class="sub-h">💡 Talking points</div>
+    <ul id="p-points" class="points"></ul>
+    <div class="sub-h">🕘 History</div>
+    <ul id="p-hist" class="hist"></ul>
     <details id="d-notes-wrap"><summary>Notes</summary><pre id="d-notes"></pre></details>
     <details id="d-script-wrap"><summary>Opening line</summary><p id="d-script"></p></details>
   </div>
@@ -149,5 +162,6 @@
 <div id="toast" class="toast hidden"></div>
 
 <script src="app.js"></script>
+<script src="profile.js"></script>
 </body>
 </html>

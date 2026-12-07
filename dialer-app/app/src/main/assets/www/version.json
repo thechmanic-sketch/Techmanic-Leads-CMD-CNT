@@ -1,10 +1,11 @@
 {
-  "web": 3,
+  "web": 4,
   "minNative": 1,
   "files": [
     "index.html",
     "app.js",
-    "app.css"
+    "app.css",
+    "profile.js"
   ],
-  "notes": "Clearer sign-in: show password, no auto-capitals, better error"
+  "notes": "Pre-call profile: category, facts, lookups, talking points, history; read time before auto-dial"
 }
