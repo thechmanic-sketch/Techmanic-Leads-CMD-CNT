@@ -33,7 +33,7 @@ async function render() {
 
   const qn = st.queue && st.queue.length;
   let line = st.message || 'Ready.';
-  if (st.running && qn) line = 'Search ' + ((st.idx || 0) + 1) + ' of ' + qn + ' — ' + line;
+  if ((st.running || st.paused) && qn) line = 'Search ' + ((st.idx || 0) + 1) + ' of ' + qn + (qn > 20 ? ' (' + timeLeft(st) + ' left)' : '') + ' — ' + line;
   msg($('#job'), line, st.paused ? 'err' : (st.finished && !st.running ? 'ok' : ''));
   $('#bar').style.width = st.total ? Math.round(100 * (st.current || 0) / st.total) + '%' : '0';
 
@@ -53,31 +53,156 @@ async function render() {
 }
 
 /* ---------- batch controls ---------- */
-$('#gen').onclick = () => {
-  const inds = $('#gen-ind').value.split(',').map(s => s.trim()).filter(Boolean);
-  const areas = $('#gen-area').value.split(',').map(s => s.trim()).filter(Boolean);
-  if (!inds.length || !areas.length) return msg($('#job'), 'Type at least one industry and one area', 'err');
-  const lines = [];
-  inds.forEach(i => areas.forEach(a => lines.push(i + ' in ' + a)));
-  const existing = $('#queue').value.trim();
-  $('#queue').value = (existing ? existing + '\n' : '') + lines.join('\n');
-  msg($('#job'), lines.length + ' searches added');
-};
+/* ---------- whole-SA picker ---------- */
+const picked = new Set();
+const MIN_PER_SEARCH = 2; // rough average: scroll the list + read up to 120 businesses
+
+function industries() {
+  return $('#sa-ind').value.split(/[\n,]/).map(s => s.trim()).filter(Boolean)
+    .filter((v, i, a) => a.findIndex(x => x.toLowerCase() === v.toLowerCase()) === i);
+}
+function fmtDuration(min) {
+  if (min < 90) return Math.max(1, Math.round(min)) + ' min';
+  const h = min / 60;
+  if (h < 36) return Math.round(h) + ' hours';
+  return (h / 24).toFixed(h / 24 < 10 ? 1 : 0) + ' days';
+}
+function timeLeft(st) {
+  const done = st.idx || 0, left = (st.queue || []).length - done;
+  const per = done >= 3 && st.started ? (Date.now() - st.started) / 60000 / done : MIN_PER_SEARCH;
+  return fmtDuration(left * Math.min(Math.max(per, 0.3), 10));
+}
+
+function buildQueue() {
+  const places = SA.all.filter(p => picked.has(p.id));
+  const inds = industries();
+  if (places.length) {
+    if (!inds.length) return { error: 'Type at least one industry (e.g. plumbers).' };
+    if ($('#sa-random').checked) for (let i = places.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [places[i], places[j]] = [places[j], places[i]]; }
+    const queue = [];
+    places.forEach(p => inds.forEach(ind => queue.push(ind + ' in ' + p.id)));
+    return { queue };
+  }
+  return { queue: $('#queue').value.split('\n').map(s => s.trim()).filter(Boolean) };
+}
+
+function summary() {
+  const n = picked.size, inds = industries().length;
+  const el = $('#sa-sum');
+  if (!n) { el.textContent = 'No towns ticked.'; return; }
+  const searches = n * Math.max(inds, 1);
+  el.textContent = n + ' place' + (n === 1 ? '' : 's') + (inds ? ' × ' + inds + ' industr' + (inds === 1 ? 'y' : 'ies') + ' = ' + searches.toLocaleString() + ' searches · about ' + fmtDuration(searches * MIN_PER_SEARCH) : ' — now type an industry');
+}
+
+function cb(ids) {
+  const on = ids.filter(id => picked.has(id)).length;
+  return { checked: on > 0 && on === ids.length, indeterminate: on > 0 && on < ids.length, on };
+}
+function placeLabel(p) {
+  return '<label class="pl' + (p.kind === 'bigtown' ? ' big' : '') + '" data-name="' + esc(p.name.toLowerCase()) + '"><input type="checkbox" data-id="' + esc(p.id) + '"' + (picked.has(p.id) ? ' checked' : '') + '>' + esc(p.name) + '</label>';
+}
+function renderPlaces() {
+  const openNow = new Set([...document.querySelectorAll('#sa-places details[open]')].map(d => d.dataset.key));
+  $('#sa-places').innerHTML = SA.provinces.map(pv => {
+    const pIds = [].concat(...pv.metros.map(m => m.places.map(p => p.id)), pv.towns.map(t => t.id));
+    const s = cb(pIds);
+    return '<details data-key="' + esc(pv.name) + '"' + (openNow.has(pv.name) ? ' open' : '') + '><summary><input type="checkbox" data-group="' + esc(pIds.join('|')) + '"' + (s.checked ? ' checked' : '') + (s.indeterminate ? ' data-ind="1"' : '') + '>' + esc(pv.name) + '<span class="cnt">' + s.on + '/' + pIds.length + '</span></summary>' +
+      pv.metros.map(m => {
+        const ids = m.places.map(p => p.id), ms = cb(ids), key = pv.name + '/' + m.name;
+        return '<details class="grp" data-key="' + esc(key) + '"' + (openNow.has(key) ? ' open' : '') + '><summary><input type="checkbox" data-group="' + esc(ids.join('|')) + '"' + (ms.checked ? ' checked' : '') + (ms.indeterminate ? ' data-ind="1"' : '') + '>' + esc(m.name) + ' — suburbs<span class="cnt">' + ms.on + '/' + ids.length + '</span></summary>' +
+          '<div class="opts">' + m.places.map(placeLabel).join('') + '</div></details>';
+      }).join('') +
+      (pv.metros.length ? '<div class="sub">Towns</div>' : '') +
+      '<div class="opts">' + pv.towns.map(placeLabel).join('') + '</div></details>';
+  }).join('');
+  document.querySelectorAll('#sa-places [data-ind]').forEach(i => { i.indeterminate = true; });
+  applyFilter();
+  summary();
+}
+function applyFilter() {
+  const q = $('#sa-filter').value.trim().toLowerCase();
+  document.querySelectorAll('#sa-places label.pl').forEach(l => l.classList.toggle('hidden', !!q && !l.dataset.name.includes(q)));
+  if (q) document.querySelectorAll('#sa-places details').forEach(d => {
+    const any = d.querySelector('label.pl:not(.hidden)');
+    d.classList.toggle('hidden', !any);
+    d.open = !!any;
+  });
+  else document.querySelectorAll('#sa-places details.hidden').forEach(d => d.classList.remove('hidden'));
+}
+async function saveSettings() {
+  await S.set({ tm_settings: {
+    queue: $('#queue').value, max: $('#max').value, speed: $('#speed').value, mode: $('#mode').value,
+    nows: $('#nows').checked, autosend: $('#autosend').checked,
+    ind: $('#sa-ind').value, random: $('#sa-random').checked, places: [...picked]
+  } });
+}
+
+$('#sa-places').addEventListener('click', e => {
+  // ticking the box in a <summary> shouldn't also open/close the group
+  if (e.target.matches('summary input[type=checkbox]')) e.stopPropagation();
+});
+$('#sa-places').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.id) { t.checked ? picked.add(t.dataset.id) : picked.delete(t.dataset.id); }
+  else if (t.dataset.group) {
+    const q = $('#sa-filter').value.trim().toLowerCase();
+    t.dataset.group.split('|').forEach(id => {
+      const p = SA.all.find(x => x.id === id);
+      if (q && p && !p.name.toLowerCase().includes(q)) return; // with a filter, only the towns you can see
+      t.checked ? picked.add(id) : picked.delete(id);
+    });
+  }
+  renderPlaces();
+  saveSettings();
+});
+document.querySelectorAll('[data-quick]').forEach(b => b.onclick = () => {
+  const k = b.dataset.quick;
+  picked.clear();
+  SA.all.forEach(p => {
+    if (k === 'all' || (k === 'metros' && p.kind === 'suburb') || (k === 'big' && (p.kind === 'suburb' || p.kind === 'bigtown'))) picked.add(p.id);
+  });
+  renderPlaces();
+  saveSettings();
+});
+$('#sa-filter').oninput = applyFilter;
+$('#sa-ind').oninput = () => { summary(); saveSettings(); };
+['#nows', '#autosend', '#sa-random', '#speed', '#mode', '#max'].forEach(id => $(id).addEventListener('change', saveSettings));
+$('#bigwin').onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?big=1') });
+
+/* The Maps tab to work in: the active one if it's Maps, else any Maps tab (this window first). */
+async function mapsTab(requireActive) {
+  const act = await activeTab();
+  if (act && isMaps(act.url)) return act;
+  if (requireActive) return act;
+  const pats = ['https://www.google.com/maps/*', 'https://www.google.co.za/maps/*'];
+  const [here] = await chrome.tabs.query({ currentWindow: true, url: pats });
+  if (here) return here;
+  const [any] = await chrome.tabs.query({ url: pats });
+  return any || null;
+}
 
 $('#start').onclick = async () => {
   if ((await eState()).running) return msg($('#job'), '"Fill in CRM leads" is running. Pause it first.', 'err');
-  const queue = $('#queue').value.split('\n').map(s => s.trim()).filter(Boolean);
-  const tab = await activeTab();
-  if (!queue.length && !isMaps(tab.url)) return msg($('#job'), 'Open a Google Maps search first, or type searches above.', 'err');
+  const built = buildQueue();
+  if (built.error) return msg($('#job'), built.error, 'err');
+  const queue = built.queue;
+  if ($('#autosend').checked) {
+    const who = await chrome.runtime.sendMessage({ cmd: 'session' });
+    if (!who || !who.email) return msg($('#job'), 'Sign in to the CRM at the bottom first (or untick "Send to the CRM automatically").', 'err');
+  }
+  let tab = await mapsTab(!queue.length);
+  if (!queue.length && (!tab || !isMaps(tab.url))) return msg($('#job'), 'Tick some towns and type an industry, or open a Google Maps search first.', 'err');
+  if (!tab) tab = await chrome.tabs.create({ url: searchUrl(queue[0]), active: true });
   await S.set({ [TM.STATS_KEY]: {} });
   await setState({
     running: true, paused: false, finished: null, queue, idx: 0, onPage: true, tabId: tab.id,
     maxPerSearch: Math.max(5, Math.min(200, parseInt($('#max').value, 10) || 120)),
-    speed: $('#speed').value, mode: $('#mode').value, onlyNoWebsite: $('#nows').checked,
+    speed: $('#speed').value, mode: $('#mode').value, onlyNoWebsite: $('#nows').checked, autoSend: $('#autosend').checked,
+    blockedAt: null, retried: false,
     started: Date.now(), current: 0, total: 0, message: 'Starting…'
   });
-  await S.set({ tm_settings: { queue: $('#queue').value, max: $('#max').value, speed: $('#speed').value, mode: $('#mode').value, nows: $('#nows').checked } });
-  if (queue.length) await chrome.tabs.update(tab.id, { url: searchUrl(queue[0]) });
+  await saveSettings();
+  if (queue.length) await chrome.tabs.update(tab.id, { url: searchUrl(queue[0]), active: true });
   else await poke(tab.id);
   render();
 };
@@ -88,8 +213,9 @@ $('#resume').onclick = async () => {
   const st = await state();
   let tab = null;
   try { tab = st.tabId ? await chrome.tabs.get(st.tabId) : null; } catch (e) {}
-  if (!tab) tab = await activeTab();
-  await setState({ running: true, paused: false, onPage: isMaps(tab.url), tabId: tab.id, message: 'Resuming…' });
+  if (!tab) tab = await mapsTab(false);
+  if (!tab) tab = await chrome.tabs.create({ url: 'https://www.google.com/maps', active: true });
+  await setState({ running: true, paused: false, blockedAt: null, retried: false, onPage: isMaps(tab.url), tabId: tab.id, message: 'Resuming…' });
   if (isMaps(tab.url)) await poke(tab.id);
   else if (st.queue && st.queue.length) await chrome.tabs.update(tab.id, { url: searchUrl(st.queue[st.idx || 0]) });
   render();
@@ -248,7 +374,14 @@ $('#en-resume').onclick = async () => {
 /* ---------- start-up ---------- */
 (async () => {
   const saved = (await S.get('tm_settings')).tm_settings;
-  if (saved) { $('#queue').value = saved.queue || ''; $('#max').value = saved.max || 120; $('#speed').value = saved.speed || 'normal'; $('#mode').value = saved.mode || 'fast'; $('#nows').checked = saved.nows !== false; }
+  if (saved) {
+    $('#queue').value = saved.queue || ''; $('#max').value = saved.max || 120; $('#speed').value = saved.speed || 'normal'; $('#mode').value = saved.mode || 'fast';
+    $('#nows').checked = saved.nows === true; $('#autosend').checked = saved.autosend !== false;
+    $('#sa-ind').value = saved.ind || ''; $('#sa-random').checked = !!saved.random;
+    (saved.places || []).forEach(id => picked.add(id));
+  }
+  if (new URLSearchParams(location.search).get('big')) document.body.classList.add('big');
+  renderPlaces();
   const tab = await activeTab();
   if (tab && isFb(tab.url)) $('#fb').classList.remove('hidden');
   render();

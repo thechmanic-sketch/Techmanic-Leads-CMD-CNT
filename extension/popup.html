@@ -8,7 +8,7 @@
 <body>
 <header>
   <div class="brand"><span class="dot"></span>Techmanic <b>Lead Grabber</b></div>
-  <div id="who" class="who"></div>
+  <div class="hd-right"><div id="who" class="who"></div><button id="bigwin" class="btn small ghost" title="Open this in a big tab">⤢</button></div>
 </header>
 
 <section class="stats">
@@ -36,21 +36,36 @@
 
 <!-- MAPS BATCH -->
 <section id="maps" class="card">
-  <h2>Google Maps batch</h2>
-  <div class="row two">
-    <label>Industries<input id="gen-ind" placeholder="plumbers, electricians, salons"></label>
-    <label>Areas<input id="gen-area" placeholder="Durban, Pinetown, Umhlanga"></label>
-  </div>
-  <button id="gen" class="btn small">Build searches ↓</button>
-  <label>Searches (one per line — leave empty to use the Maps page that's open)
-    <textarea id="queue" rows="4" placeholder="plumbers in Durban&#10;electricians in Pinetown"></textarea>
+  <h2>Google Maps — whole of SA</h2>
+  <label>Industries (one per line or comma separated)
+    <textarea id="sa-ind" rows="3" placeholder="plumbers&#10;electricians&#10;hair salons"></textarea>
   </label>
+  <div class="pick-head">
+    <span>Towns &amp; cities</span>
+    <span class="quick">
+      <button class="btn small" data-quick="metros" title="The big cities, suburb by suburb">Big cities</button>
+      <button class="btn small" data-quick="big" title="Big cities plus the big towns">+ Big towns</button>
+      <button class="btn small" data-quick="all">All SA</button>
+      <button class="btn small ghost" data-quick="none">Clear</button>
+    </span>
+  </div>
+  <input id="sa-filter" placeholder="Find a town… e.g. Howick">
+  <div id="sa-places" class="places"></div>
+  <div id="sa-sum" class="tiny"></div>
+  <label class="check"><input id="sa-random" type="checkbox"> Mix up the order (spreads the work over the country)</label>
+
+  <details class="custom">
+    <summary>Custom searches instead (one per line)</summary>
+    <textarea id="queue" rows="4" placeholder="plumbers in Durban&#10;electricians in Pinetown"></textarea>
+    <div class="tiny">Used only when no town is ticked. Leave empty to use the Maps page that's open.</div>
+  </details>
   <div class="row three">
     <label>Max per search<input id="max" type="number" min="5" max="200" value="120"></label>
     <label>Mode<select id="mode"><option value="fast">Fast (read list)</option><option value="deep">Deep (open each)</option></select></label>
     <label>Speed<select id="speed"><option value="normal">Normal</option><option value="careful">Careful</option></select></label>
   </div>
-  <label class="check" style="margin-top:4px"><input id="nows" type="checkbox" checked> Only businesses without a website</label>
+  <label class="check" style="margin-top:4px"><input id="nows" type="checkbox"> Only businesses without a website <span class="tiny">(untick to get everyone, so you can review their websites)</span></label>
+  <label class="check" style="margin-top:4px"><input id="autosend" type="checkbox" checked> Send to the CRM automatically after every search</label>
   <div class="row buttons">
     <button id="start" class="btn primary">▶ Start batch</button>
     <button id="pause" class="btn hidden">⏸ Pause</button>
@@ -111,6 +126,7 @@
 </section>
 
 <script src="shared.js"></script>
+<script src="places.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

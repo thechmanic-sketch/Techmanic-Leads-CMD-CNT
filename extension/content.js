@@ -171,7 +171,7 @@
     leads.unshift(Object.assign({}, place, {
       key,
       phone,
-      area: inArea ? inArea.trim() : TM.areaFromAddress(place.address),
+      area: inArea ? (typeof SA !== 'undefined' ? SA.cleanArea(inArea) : inArea.trim()) : TM.areaFromAddress(place.address),
       search,
       found_at: new Date().toISOString(),
       sent: false
@@ -276,6 +276,9 @@
       if (res === 'stopped') return;
       const now = await getState();
       if (!now || !now.running) return;
+      // Send what this search found straight to the CRM (runs in the background worker).
+      if (now.autoSend) { try { await chrome.runtime.sendMessage({ cmd: 'send' }); } catch (e) {} }
+      if (now.retried) await setState({ retried: false });
       const nextIdx = (now.idx || 0) + 1;
       if (now.queue && nextIdx < now.queue.length) {
         await setState({ idx: nextIdx, onPage: false, message: 'Next search…' });
@@ -286,7 +289,13 @@
       await setState({ running: false, finished: Date.now(), message: 'Finished ✓ — open the extension to send leads to the CRM' });
     } catch (e) {
       if (String(e.message) === 'BLOCKED') {
-        await setState({ running: false, paused: true, message: 'Google asked to check you are human. Solve it on the page, then press Resume.' });
+        const cur = (await getState()) || {};
+        await setState({
+          running: false, paused: true, blockedAt: Date.now(),
+          message: cur.retried
+            ? 'Google asked again to check you are human. Solve it on the Maps page, then press Resume.'
+            : 'Google asked to check you are human. Solve it on the page and press Resume — or leave it: it tries again by itself in 30 minutes.'
+        });
       } else {
         await setState({ running: false, paused: true, message: 'Stopped by an error: ' + e.message + ' — press Resume to carry on.' });
       }

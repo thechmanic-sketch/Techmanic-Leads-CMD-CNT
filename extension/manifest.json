@@ -2,9 +2,15 @@
   "manifest_version": 3,
   "name": "Techmanic Lead Grabber",
   "short_name": "TM Leads",
-  "version": "2.1.0",
-  "description": "Collects businesses from Google Maps searches in batches and sends them to Techmanic LEADS CMD CNT.",
-  "permissions": ["storage", "tabs", "scripting"],
+  "version": "2.2.0",
+  "description": "Collects businesses from Google Maps across South Africa (towns x industries) and sends them to Techmanic LEADS CMD CNT.",
+  "permissions": [
+    "storage",
+    "tabs",
+    "scripting",
+    "alarms",
+    "unlimitedStorage"
+  ],
   "host_permissions": [
     "https://www.google.com/maps/*",
     "https://www.google.co.za/maps/*",
@@ -13,18 +19,35 @@
     "https://m.facebook.com/*",
     "https://ppzwjisjjgjyltfbclee.supabase.co/*"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://www.google.com/maps/*", "https://www.google.co.za/maps/*"],
-      "js": ["shared.js", "content.js"],
+      "matches": [
+        "https://www.google.com/maps/*",
+        "https://www.google.co.za/maps/*"
+      ],
+      "js": [
+        "shared.js",
+        "places.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "action": {
     "default_title": "Techmanic Lead Grabber",
     "default_popup": "popup.html",
-    "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
-  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
 }

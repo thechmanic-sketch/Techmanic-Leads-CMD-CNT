@@ -53,6 +53,7 @@ async function setSend(patch) {
 
 /* Send unsent leads to the CRM, skipping numbers the CRM already has. */
 let sending = false;
+let haveCache = null, haveAt = 0; // CRM numbers, re-read at most every 15 min on long runs
 async function sendToCrm() {
   if (sending) return;
   sending = true;
@@ -62,9 +63,10 @@ async function sendToCrm() {
     await setSend({ running: true, message: 'Checking the CRM for numbers you already have…', sent: 0, dupes: 0, failed: 0 });
 
     // Numbers already in the CRM
-    const have = new Set();
+    const fresh15 = haveCache && Date.now() - haveAt < 15 * 60 * 1000;
+    const have = fresh15 ? haveCache : new Set();
     let from = 0;
-    while (true) {
+    while (!fresh15) {
       const r = await sb('/rest/v1/leads?select=phone,whatsapp', { headers: { Range: from + '-' + (from + 999) } });
       if (!r.ok) throw new Error('Could not read CRM leads (' + r.status + ')');
       const rows = await r.json();
@@ -72,6 +74,7 @@ async function sendToCrm() {
       if (rows.length < 1000) break;
       from += 1000;
     }
+    if (!fresh15) { haveCache = have; haveAt = Date.now(); }
 
     const all = (await chrome.storage.local.get(TM.LEADS_KEY))[TM.LEADS_KEY] || [];
     const todo = all.filter(l => !l.sent);
@@ -115,7 +118,14 @@ async function sendToCrm() {
       await chrome.storage.local.set({ [TM.LEADS_KEY]: latest });
       await setSend({ message: 'Sending… ' + Math.min(i + 50, todo.length) + ' of ' + todo.length, sent, dupes, failed });
     }
-    await setSend({ running: false, message: 'Done: ' + sent + ' added, ' + dupes + ' already in CRM' + (failed ? ', ' + failed + ' failed' : ''), sent, dupes, failed });
+    // Keep the extension's own list small on long runs: everything unsent + the 300 newest sent.
+    const after = (await chrome.storage.local.get(TM.LEADS_KEY))[TM.LEADS_KEY] || [];
+    let keptSent = 0;
+    const slim = after.filter(l => !l.sent || keptSent++ < 300);
+    if (slim.length < after.length) await chrome.storage.local.set({ [TM.LEADS_KEY]: slim });
+    const tot = (await chrome.storage.local.get('tm_send_total')).tm_send_total || 0;
+    await chrome.storage.local.set({ tm_send_total: tot + sent });
+    await setSend({ running: false, message: 'Done: ' + sent + ' added, ' + dupes + ' already in CRM' + (failed ? ', ' + failed + ' failed' : '') + (tot + sent > sent ? ' · ' + (tot + sent) + ' added in total' : ''), sent, dupes, failed });
   } catch (e) {
     await setSend({ running: false, message: 'Error: ' + e.message });
   } finally {
@@ -193,6 +203,44 @@ async function enrichSave(lead, place, match, reason) {
   }
   return { ok: true };
 }
+
+/* ================= Watchdog =================
+   Once a minute: if the batch is running but its page has gone quiet for 5 minutes
+   (stuck, crashed, tab closed, browser restarted) it opens the current search again.
+   If Google asked for a human check, it tries once more by itself after 30 minutes. */
+const mapsSearch = q => 'https://www.google.com/maps/search/' + encodeURIComponent(q);
+async function batchState() { return (await chrome.storage.local.get(TM.STATE_KEY))[TM.STATE_KEY] || null; }
+async function patchBatch(p) { const st = (await batchState()) || {}; await chrome.storage.local.set({ [TM.STATE_KEY]: Object.assign(st, p) }); }
+async function openSearch(st, note) {
+  const q = st.queue && st.queue[st.idx || 0];
+  const url = q ? mapsSearch(q) : 'https://www.google.com/maps';
+  let tab = null;
+  try { tab = st.tabId ? await chrome.tabs.get(st.tabId) : null; } catch (e) { tab = null; }
+  if (!tab) {
+    const wins = await chrome.windows.getAll({ windowTypes: ['normal'] });
+    tab = wins.length ? await chrome.tabs.create({ url: 'about:blank', active: true }) : (await chrome.windows.create({ url: 'about:blank', focused: true })).tabs[0];
+  }
+  // Save the tab first, so the page knows the job is its own when it loads.
+  await patchBatch({ tabId: tab.id, onPage: true, updated: Date.now(), message: note });
+  await chrome.tabs.update(tab.id, { url });
+}
+async function watchdog() {
+  const st = await batchState();
+  if (!st) return;
+  const now = Date.now();
+  if (st.running) {
+    let alive = false;
+    try { alive = !!(st.tabId && await chrome.tabs.get(st.tabId)); } catch (e) { alive = false; }
+    const quiet = now - Math.max(st.updated || 0, st.started || 0);
+    if (!alive) await openSearch(st, 'The Maps tab was closed — opened it again.');
+    else if (quiet > 5 * 60 * 1000) await openSearch(st, 'The page went quiet — reloading this search.');
+  } else if (st.paused && st.blockedAt && !st.retried && now - st.blockedAt > 30 * 60 * 1000) {
+    await patchBatch({ running: true, paused: false, retried: true, blockedAt: null });
+    await openSearch(await batchState(), 'Trying again after the human check…');
+  }
+}
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'tm_watch') watchdog().catch(() => {}); });
+chrome.alarms.get('tm_watch').then(a => { if (!a) chrome.alarms.create('tm_watch', { periodInMinutes: 1 }); });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
