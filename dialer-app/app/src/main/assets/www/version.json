@@ -1,5 +1,5 @@
 {
-  "web": 8,
+  "web": 9,
   "minNative": 1,
   "files": [
     "index.html",
@@ -12,5 +12,5 @@
     "callscript.js",
     "live.js"
   ],
-  "notes": "Call script + suggested offer per lead, website review on the call screen, live lead updates"
+  "notes": "Built for up to 1,000,000 leads: call lists come from the database in batches"
 }

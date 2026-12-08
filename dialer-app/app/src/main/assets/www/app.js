@@ -153,20 +153,79 @@ let stats = { calls: 0, answered: 0, talk: 0, interested: 0 };
 let target = LS.get('dl_target', 50);
 let outcome = null, autoTimer = null, cdTimer = null, waitTimer = null;
 
-/* ================= Data ================= */
+/* ================= Data =================
+   Built for up to 1,000,000 leads: the phone never downloads them all. The database picks the
+   leads for the list you chose (New, Due today, …), 300 at a time, and more are fetched as
+   you call through them. */
+const BATCH = 300;
+let QUEUE_TOTAL = 0, QUEUE_OFFSET = 0, QUEUE_DONE = true, LEFT_SINCE = 0, LEADS_NEWEST = '', moreBusy = false;
+const qv = v => '"' + String(v).replace(/"/g, '') + '"';
+function queueQuery() {
+  const c = ['status.not.in.(Won,Lost)', 'or(do_not_call.is.null,do_not_call.is.false)',
+    'or(notes.is.null,notes.not.ilike."*[DO NOT CALL]*")', 'or(phone_key.not.is.null,wa_key.not.is.null)'];
+  const endToday = new Date(); endToday.setHours(23, 59, 59, 999);
+  if (qType === 'new') c.push('status.eq.New');
+  if (qType === 'due') c.push('follow_up_date.lte.' + qv(endToday.toISOString()));
+  if (qType === 'noanswer') c.push('status.eq.Contacted', 'last_reply.is.null', 'or(last_contacted.is.null,last_contacted.lt.' + qv(new Date(Date.now() - 4 * 3600000).toISOString()) + ')');
+  if (qType === 'interested') c.push('status.in.(Interested,"Proposal Sent",Replied)');
+  const terms = $('#q-filter').value.toLowerCase().split(',').map(s => s.trim().replace(/[*%_,()"\\]/g, ' ').trim()).filter(Boolean);
+  if (terms.length) c.push('or(' + terms.map(t => 'search_text.ilike.' + qv('*' + t + '*')).join(',') + ')');
+  const order = ($('#q-hot').checked ? 'score_rank.asc,' : '') + (qType === 'due' ? 'follow_up_date.asc' : 'last_contacted.asc.nullsfirst,created_at.asc') + ',id.asc';
+  return 'and=(' + encodeURIComponent(c.join(',')) + ')&order=' + order;
+}
+async function fetchLeads(path, count) {
+  const go = () => fetch(SB_URL + '/rest/v1/' + path, { headers: Object.assign({ apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token }, count ? { Prefer: 'count=exact' } : {}) });
+  let r = await go();
+  if (r.status === 401 && await refreshToken()) r = await go();
+  if (!r.ok) throw new Error('Could not load leads (' + r.status + ')');
+  const cr = r.headers.get('content-range') || '';
+  return { rows: await r.json(), total: +(cr.split('/')[1]) || 0 };
+}
 async function loadLeads() {
-  const all = [];
-  for (let from = 0; ; from += 1000) {
-    const r = await fetch(SB_URL + '/rest/v1/leads?select=*&order=created_at.asc', {
-      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token, Range: from + '-' + (from + 999) }
-    });
-    if (r.status === 401 && await refreshToken()) { from -= 1000; continue; }
-    if (!r.ok) throw new Error('Could not load leads (' + r.status + ')');
-    const rows = await r.json();
-    all.push(...rows);
-    if (rows.length < 1000) break;
-  }
-  LEADS = all;
+  const [list, newest] = await Promise.all([
+    fetchLeads('leads?select=*&' + queueQuery() + '&limit=' + BATCH, true),
+    fetchLeads('leads?select=updated_at&order=updated_at.desc&limit=1')
+  ]);
+  LEADS = list.rows;
+  QUEUE_TOTAL = list.total || list.rows.length;
+  QUEUE_OFFSET = list.rows.length;
+  QUEUE_DONE = list.rows.length < BATCH;
+  LEFT_SINCE = 0;
+  LEADS_NEWEST = (newest.rows[0] && newest.rows[0].updated_at) || '';
+}
+/* The next leads of this list, while you call. Leads you saved a result for have left the front
+   of the list on the server, so step back by that many: a lead may come twice (it is ignored),
+   but none is missed. Skipped leads are still in the list, so they don't count. */
+async function moreLeads() {
+  if (moreBusy || QUEUE_DONE) return 0;
+  moreBusy = true;
+  let added = 0;
+  try {
+    for (let tries = 0; tries < 6 && !added && !QUEUE_DONE; tries++) {
+      const offset = Math.max(0, QUEUE_OFFSET - LEFT_SINCE);
+      LEFT_SINCE = 0;
+      const { rows } = await fetchLeads('leads?select=*&' + queueQuery() + '&limit=' + BATCH + '&offset=' + offset);
+      QUEUE_OFFSET = offset + rows.length;
+      if (rows.length < BATCH) QUEUE_DONE = true;
+      const have = new Set(LEADS.map(l => l.id));
+      LEADS.push(...rows.filter(l => !have.has(l.id)));
+      const inList = new Set(queue.map(l => l.id));
+      const extra = buildQueue().filter(l => !inList.has(l.id));
+      queue.push(...extra);
+      added = extra.length;
+    }
+  } catch (e) { /* offline: try again at the next lead */ }
+  finally { moreBusy = false; }
+  return added;
+}
+let reloadT = null;
+function reloadQueueSoon() {
+  clearTimeout(reloadT);
+  $('#q-count').textContent = 'Finding leads…';
+  reloadT = setTimeout(async () => {
+    try { await loadLeads(); } catch (e) { toast(e.message, 'err'); }
+    if (current === 'home') renderHome();
+  }, 400);
 }
 
 async function loadStats() {
@@ -229,8 +288,9 @@ function renderHome() {
   $('#hours').textContent = prob ? '⏰ ' + prob : '';
   renderPerms();
   renderSync();
-  const n = buildQueue().length;
-  $('#q-count').textContent = n + ' lead' + (n === 1 ? '' : 's') + ' in this list';
+  const local = buildQueue().length;
+  const n = Math.max(local, QUEUE_TOTAL - calledThisSession.size);
+  $('#q-count').textContent = n.toLocaleString('en-ZA') + ' lead' + (n === 1 ? '' : 's') + ' in this list';
   $('#q-start').disabled = !n;
 }
 
@@ -254,6 +314,8 @@ async function goHome(reload) {
 function renderLead() {
   const l = queue[qi];
   if (!l) return finishList();
+  // fetch the next leads of this list before you get to the end
+  if (queue.length - qi <= 25 && !QUEUE_DONE) moreLeads().then(n => { if (n) $('#d-pos').textContent = 'Lead ' + (qi + 1) + ' of ' + queue.length; });
   $('#d-pos').textContent = 'Lead ' + (qi + 1) + ' of ' + queue.length;
   $('#d-today').textContent = stats.calls;
   const sc = l.lead_score || 'Warm';
@@ -431,6 +493,7 @@ function saveOutcome() {
   else toast('Saved ✓');
 
   call = null;
+  LEFT_SINCE++;   // this lead has now left the front of the list on the server
   qi++;
   show('dial');
   if (!queue[qi]) return finishList();
@@ -449,7 +512,9 @@ function countdown() {
   }, 1000);
 }
 
-function finishList() {
+async function finishList() {
+  // more leads in this list on the server? carry on with them
+  if (!QUEUE_DONE && (await moreLeads()) && queue[qi]) return renderLead();
   clearTimers();
   if (NATIVE) Android.keepAwake(false);
   $('#done-text').textContent = 'You\'ve worked through this list. Today: ' + stats.calls + ' calls, ' + stats.answered + ' answered, ' + fmtDur(stats.talk) + ' talk time.';
@@ -497,9 +562,10 @@ $$('#q-type .chip').forEach(c => c.onclick = () => {
   qType = c.dataset.q;
   $$('#q-type .chip').forEach(x => x.classList.toggle('on', x === c));
   renderHome();
+  reloadQueueSoon();
 });
-$('#q-filter').addEventListener('input', renderHome);
-$('#q-hot').onchange = renderHome;
+$('#q-filter').addEventListener('input', () => { renderHome(); reloadQueueSoon(); });
+$('#q-hot').onchange = () => { renderHome(); reloadQueueSoon(); };
 $('#q-auto').onchange = () => LS.set('dl_auto', $('#q-auto').checked);
 $('#q-start').onclick = startSession;
 

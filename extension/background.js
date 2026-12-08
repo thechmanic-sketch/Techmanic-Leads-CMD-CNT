@@ -56,28 +56,53 @@ function siteKey(u) { try { const h = new URL(SiteCheck.normUrl(u)).hostname.rep
 
 /* Send unsent leads to the CRM, skipping numbers the CRM already has. */
 let sending = false;
-let haveCache = null, haveAt = 0; // CRM numbers, re-read at most every 15 min on long runs
+/* Which phone numbers / websites of these leads are already in the CRM? (a few small lookups) */
+async function crmHas(list) {
+  const have = new Set();
+  const keys = [...new Set(list.map(l => TM.normPhone(l.phone)).filter(p => /^\d{9,12}$/.test(p)))];
+  if (keys.length) {
+    const r = await sb('/rest/v1/leads?select=phone_key,wa_key&or=(phone_key.in.(' + keys.join(',') + '),wa_key.in.(' + keys.join(',') + '))');
+    if (!r.ok) throw new Error('Could not check the CRM for duplicates (' + r.status + ')' + (r.status === 400 ? '. Run the latest supabase-setup.sql first.' : ''));
+    (await r.json()).forEach(x => { if (x.phone_key) have.add(x.phone_key); if (x.wa_key) have.add(x.wa_key); });
+  }
+  const hosts = [...new Set(list.filter(l => !TM.normPhone(l.phone)).map(l => siteKey(l.website)).filter(Boolean).map(k => k.slice(2)))];
+  for (let i = 0; i < hosts.length; i += 20) {
+    const part = hosts.slice(i, i + 20).map(h => 'website.ilike.' + encodeURIComponent('"*' + h.replace(/"/g, '') + '*"')).join(',');
+    const r = await sb('/rest/v1/leads?select=website&or=(' + part + ')');
+    if (r.ok) (await r.json()).forEach(x => { const k = siteKey(x.website); if (k) have.add(k); });
+  }
+  return have;
+}
+
+/* Count leads matching a filter, without downloading them */
+async function countLeads(filter) {
+  const r = await sb('/rest/v1/leads?select=id' + (filter ? '&' + filter : '') + '&limit=1', { headers: { Prefer: 'count=exact' } });
+  if (!r.ok) throw new Error('Could not read CRM leads (' + r.status + ')' + (r.status === 400 ? '. Run the latest supabase-setup.sql first.' : ''));
+  const cr = r.headers.get('content-range') || '';
+  return +(cr.split('/')[1]) || 0;
+}
+/* Leads matching a filter, oldest first, at most max of them */
+const MAX_RUN = 5000;
+async function leadsWhere(select, filter, max) {
+  const rows = [];
+  for (let from = 0; rows.length < max; from += 1000) {
+    const n = Math.min(1000, max - rows.length);
+    const r = await sb('/rest/v1/leads?select=' + select + (filter ? '&' + filter : '') + '&order=created_at.asc,id.asc&limit=' + n + '&offset=' + from);
+    if (!r.ok) throw new Error('Could not read CRM leads (' + r.status + ')' + (r.status === 400 ? '. Run the latest supabase-setup.sql first.' : ''));
+    const part = await r.json();
+    rows.push(...part);
+    if (part.length < n) break;
+  }
+  return rows;
+}
+
 async function sendToCrm() {
   if (sending) return;
   sending = true;
   try {
     const s = await getSession();
     if (!s) { await setSend({ running: false, message: 'Sign in first' }); return; }
-    await setSend({ running: true, message: 'Checking the CRM for numbers you already haveâ€¦', sent: 0, dupes: 0, failed: 0 });
-
-    // Numbers already in the CRM
-    const fresh15 = haveCache && Date.now() - haveAt < 15 * 60 * 1000;
-    const have = fresh15 ? haveCache : new Set();
-    let from = 0;
-    while (!fresh15) {
-      const r = await sb('/rest/v1/leads?select=phone,whatsapp,website', { headers: { Range: from + '-' + (from + 999) } });
-      if (!r.ok) throw new Error('Could not read CRM leads (' + r.status + ')');
-      const rows = await r.json();
-      rows.forEach(x => { const a = TM.normPhone(x.phone), b = TM.normPhone(x.whatsapp), w = siteKey(x.website); if (a) have.add(a); if (b) have.add(b); if (w) have.add(w); });
-      if (rows.length < 1000) break;
-      from += 1000;
-    }
-    if (!fresh15) { haveCache = have; haveAt = Date.now(); }
+    await setSend({ running: true, message: 'Sending…', sent: 0, dupes: 0, failed: 0 });
 
     const all = (await chrome.storage.local.get(TM.LEADS_KEY))[TM.LEADS_KEY] || [];
     const todo = all.filter(l => !l.sent);
@@ -86,6 +111,8 @@ async function sendToCrm() {
 
     for (let i = 0; i < todo.length; i += 50) {
       const chunk = todo.slice(i, i + 50);
+      // Ask the database which of these numbers / websites it already has (works the same with 1,000,000 leads)
+      const have = await crmHas(chunk);
       const fresh = [];
       chunk.forEach(l => {
         const p = TM.normPhone(l.phone);
@@ -95,17 +122,18 @@ async function sendToCrm() {
         else fresh.push(l);
       });
       if (fresh.length) {
-        const r = await sb('/rest/v1/leads', {
-          method: 'POST', headers: { Prefer: 'return=representation' },
+        // one lead per phone number: a number added by someone else a moment ago is skipped, not an error
+        const r = await sb('/rest/v1/leads?on_conflict=phone_key', {
+          method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
           body: JSON.stringify(fresh.map(TM.toCrmRow))
         });
         if (r.ok) {
           const made = await r.json();
+          const madeKeys = new Set((made || []).map(m => TM.normPhone(m.phone) || siteKey(m.website)));
           const srcOf = new Map(fresh.map(l => [TM.normPhone(l.phone), l.source || 'Google Maps']));
-          fresh.forEach(l => { l.sent = true; l.crm = 'added'; });
-          // only now count them as in the CRM: a failed send must not make them look like duplicates later
-          fresh.forEach(l => { const p = TM.normPhone(l.phone), w = siteKey(l.website); if (p) have.add(p); if (w) have.add(w); });
-          sent += fresh.length;
+          let added = 0;
+          fresh.forEach(l => { l.sent = true; const k = TM.normPhone(l.phone) || siteKey(l.website); if (!k || madeKeys.has(k)) { l.crm = 'added'; added++; } else { l.crm = 'duplicate'; dupes++; } });
+          sent += added;
           // activity log, like leads added by hand
           if (Array.isArray(made)) findEnqueue(made.filter(m => !m.website || m.website_status !== 'Has Website')).catch(() => {});
           if (Array.isArray(made)) reviewEnqueue(made.filter(m => m.website).map(m => ({ id: m.id, name: m.business_name, website: m.website, lead_score: m.lead_score }))).catch(() => {});
@@ -149,19 +177,15 @@ async function sendToCrm() {
 async function enrichLoad(opts) {
   const s = await getSession();
   if (!s) return { error: 'Sign in to the CRM first (bottom of this window).' };
-  const rows = [];
-  for (let from = 0; ; from += 1000) {
-    const r = await sb('/rest/v1/leads?select=id,business_name,location,phone,whatsapp,notes,status,do_not_call&order=created_at.asc', { headers: { Range: from + '-' + (from + 999) } });
-    if (!r.ok) return { error: 'Could not read CRM leads (' + r.status + ')' };
-    const part = await r.json();
-    rows.push(...part);
-    if (part.length < 1000) break;
-  }
   const retry = opts && opts.retryNotFound;
-  const todo = rows.filter(l => l.business_name && !l.do_not_call && l.status !== 'Lost' &&
-    !/Maps:\s*https?:\/\//i.test(l.notes || '') && (retry || !/\[Maps\] not found/i.test(l.notes || '')));
+  const tree = 'business_name.not.is.null,or(do_not_call.is.null,do_not_call.is.false),status.neq.Lost,or(notes.is.null,notes.not.ilike."*Maps:*http*")' +
+    (retry ? '' : ',or(notes.is.null,notes.not.ilike."*[Maps] not found*")');
+  const filter = 'and=(' + encodeURIComponent(tree) + ')';
+  let total, todo;
+  try { [total, todo] = await Promise.all([countLeads(''), leadsWhere('id,business_name,location,phone,whatsapp', filter, MAX_RUN)]); }
+  catch (e) { return { error: e.message }; }
   return {
-    total: rows.length,
+    total,
     queue: todo.map(l => ({ id: l.id, name: l.business_name, location: l.location || '', phone: l.phone || '', whatsapp: l.whatsapp || '' }))
   };
 }
@@ -226,17 +250,13 @@ async function rSet(p) { const s = Object.assign(await rState(), p, { updated: D
 async function reviewLoad(opts) {
   const s = await getSession();
   if (!s) return { error: 'Sign in to the CRM first (bottom of this window).' };
-  const rows = [];
-  for (let from = 0; ; from += 1000) {
-    const r = await sb('/rest/v1/leads?select=id,business_name,website,lead_score,site_checked_at&website=not.is.null&order=created_at.asc', { headers: { Range: from + '-' + (from + 999) } });
-    if (!r.ok) return { error: 'Could not read CRM leads (' + r.status + ')' };
-    const part = await r.json();
-    rows.push(...part);
-    if (part.length < 1000) break;
-  }
-  const withSite = rows.filter(l => String(l.website || '').trim());
-  const todo = withSite.filter(l => opts && opts.all ? true : !l.site_checked_at);
-  return { total: withSite.length, queue: todo.map(l => ({ id: l.id, name: l.business_name, website: l.website, lead_score: l.lead_score })) };
+  const all = opts && opts.all;
+  const filter = 'website=neq.' + (all ? '' : '&site_checked_at=is.null');
+  let total, todo;
+  try { [total, todo] = await Promise.all([countLeads('website=neq.'), leadsWhere('id,business_name,website,lead_score', filter, MAX_RUN)]); }
+  catch (e) { return { error: e.message }; }
+  todo = todo.filter(l => String(l.website || '').trim());
+  return { total, queue: todo.map(l => ({ id: l.id, name: l.business_name, website: l.website, lead_score: l.lead_score })) };
 }
 
 const HOT_VERDICTS = ['Broken', 'Poor', 'Listing only', 'Social only'];
@@ -310,21 +330,11 @@ async function fSet(p) { const s = Object.assign(await fState(), p, { updated: D
 async function hState() { return (await chrome.storage.local.get(HKEY))[HKEY] || {}; }
 async function hSet(p) { const s = Object.assign(await hState(), p, { updated: Date.now() }); await chrome.storage.local.set({ [HKEY]: s }); return s; }
 
-const NO_SITE = 'or=(website.is.null,website_status.eq.No%20Website,website_status.eq.Social%20Only)';
+const NO_SITE_TREE = 'or(website.is.null,website_status.eq."No Website",website_status.eq."Social Only")';
+const noSite = extra => 'and=(' + encodeURIComponent(NO_SITE_TREE + (extra ? ',' + extra : '')) + ')';
+const SLIM_COLS = 'id,business_name,phone,whatsapp,location,notes,website,website_status,lead_score,site_search';
 const slimLead = l => ({ id: l.id, business_name: l.business_name, phone: l.phone, whatsapp: l.whatsapp, location: l.location, notes: l.notes || '', website: l.website, website_status: l.website_status, lead_score: l.lead_score, site_search: l.site_search || '' });
 async function actorName() { const s = await getSession(); return (s && s.user && s.user.email || 'extension').split('@')[0]; }
-
-async function noSiteLeads() {
-  const rows = [];
-  for (let from = 0; ; from += 1000) {
-    const r = await sb('/rest/v1/leads?select=id,business_name,phone,whatsapp,location,notes,website,website_status,lead_score,site_search&' + NO_SITE + '&order=created_at.asc', { headers: { Range: from + '-' + (from + 999) } });
-    if (!r.ok) throw new Error('Could not read CRM leads (' + r.status + ')' + (r.status === 400 ? '. Run the latest supabase-setup.sql first.' : ''));
-    const part = await r.json();
-    rows.push(...part);
-    if (part.length < 1000) break;
-  }
-  return rows;
-}
 
 const HOW = { email: 'their email address', phone: 'their phone number is on it', name: 'their name and town are on it', manual: 'picked on Google' };
 async function saveFoundSite(item, url, how) {
@@ -347,16 +357,21 @@ async function markNoSite(id, kind, note) {
 async function findLoad(opts) {
   opts = opts || {};
   if (!(await getSession())) return { error: 'Sign in to the CRM first (bottom of this window).' };
-  let rows;
-  try { rows = await noSiteLeads(); } catch (e) { return { error: e.message }; }
-  const todo = rows.filter(l => !l.site_search || (opts.again && l.site_search === 'none-auto'));
-  const counts = { total: rows.length, unchecked: rows.filter(l => !l.site_search).length,
-    autoNone: rows.filter(l => l.site_search === 'none-auto').length, maybe: rows.filter(l => String(l.site_search || '').startsWith('maybe:')).length, none: rows.filter(l => l.site_search === 'none').length };
+  let counts, todo = [];
+  try {
+    const [total, unchecked, autoNone, maybe, none] = await Promise.all([
+      countLeads(noSite()), countLeads(noSite('site_search.is.null')), countLeads(noSite('site_search.eq.none-auto')),
+      countLeads(noSite('site_search.like.maybe:*')), countLeads(noSite('site_search.eq.none'))]);
+    counts = { total, unchecked, autoNone, maybe, none };
+    const want = opts.again ? 'or(site_search.is.null,site_search.eq.none-auto)' : 'site_search.is.null';
+    if (opts.start) todo = await leadsWhere(SLIM_COLS, noSite(want), MAX_RUN);
+  } catch (e) { return { error: e.message }; }
+  const todoCount = opts.again ? counts.unchecked + counts.autoNone : counts.unchecked;
   if (opts.start && todo.length) {
     await fSet({ running: true, paused: false, queue: todo.map(slimLead), idx: 0, found: 0, none: 0, last: '', finished: null, message: 'Looking for websitesâ€¦' });
     runFind();
   }
-  return Object.assign(counts, { todo: todo.length });
+  return Object.assign(counts, { todo: todoCount });
 }
 
 async function runFind() {
@@ -409,11 +424,14 @@ async function huntStart(opts) {
   if (!(await getSession())) return { error: 'Sign in to the CRM first (bottom of this window).' };
   let st = await hState();
   if (!(opts.resume && st.queue && st.idx < st.queue.length)) {
-    let rows;
-    try { rows = await noSiteLeads(); } catch (e) { return { error: e.message }; }
-    // leads the automatic finder already tried come first, then ones not checked at all
-    const rank = l => String(l.site_search || '').startsWith('maybe:') ? 0 : l.site_search === 'none-auto' ? 1 : 2;
-    const q = rows.filter(l => rank(l) < 2 || !l.site_search).sort((a, b) => rank(a) - rank(b));
+    // leads the automatic finder already tried come first ("maybe", then "found nothing"), then ones not checked at all
+    let q = [];
+    try {
+      for (const want of ['site_search.like.maybe:*', 'site_search.eq.none-auto', 'site_search.is.null']) {
+        if (q.length >= MAX_RUN) break;
+        q = q.concat(await leadsWhere(SLIM_COLS, noSite(want), MAX_RUN - q.length));
+      }
+    } catch (e) { return { error: e.message }; }
     if (!q.length) return { error: 'Nothing left to check: every lead without a website has been checked.' };
     st = { queue: q.map(slimLead), idx: 0, found: 0, none: 0, skipped: 0 };
   }

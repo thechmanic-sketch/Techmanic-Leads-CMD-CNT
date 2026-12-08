@@ -185,3 +185,95 @@ create trigger leads_touch_updated_at before update on public.leads for each row
 -- Website search (Lead Grabber 2.7): did we look for a website the Maps/Facebook listing did not show?
 -- site_search: found:email | found:phone | found:name | found:manual | none-auto (auto search found nothing) | none (checked by hand: no website)
 alter table public.leads add column if not exists site_search text, add column if not exists site_search_at timestamptz;
+
+-- ===================================================================================
+-- Scale to 1,000,000 leads (CRM 3.0, phone app web 9, Lead Grabber 2.9)
+-- The CRM, the phone app and the extension no longer download every lead: the database
+-- filters, searches, counts and checks duplicates. Safe to run more than once.
+-- ===================================================================================
+create extension if not exists pg_trgm;
+
+-- Phone numbers in one format (082…, +27 82…, 27 82…, 0027 82… all become 082…)
+create or replace function public.tm_phone_key(p text) returns text language sql immutable parallel safe as $$
+  select nullif(case when d like '27%' and length(d) = 11 then '0' || substr(d, 3)
+                     when d like '0027%' then '0' || substr(d, 5)
+                     else d end, '')
+  from (select regexp_replace(coalesce(p, ''), '\D', '', 'g') as d) x
+$$;
+
+alter table public.leads
+  add column if not exists phone_key text generated always as (public.tm_phone_key(phone)) stored,
+  add column if not exists wa_key text generated always as (public.tm_phone_key(whatsapp)) stored,
+  -- everything the search box looks in, lower case, with a fast "contains" index
+  add column if not exists search_text text generated always as (lower(
+      coalesce(business_name, '') || ' ' || coalesce(location, '') || ' ' || coalesce(industry, '') || ' ' ||
+      coalesce(public.tm_phone_key(phone), '') || ' ' || coalesce(public.tm_phone_key(whatsapp), ''))) stored,
+  -- Hot first in the phone app's call list
+  add column if not exists score_rank smallint generated always as (case lead_score when 'Hot' then 0 when 'Cold' then 2 else 1 end) stored;
+
+create index if not exists leads_search_trgm_idx on public.leads using gin (search_text gin_trgm_ops);
+create index if not exists leads_phone_key_idx   on public.leads (phone_key);
+create index if not exists leads_wa_key_idx      on public.leads (wa_key);
+create index if not exists leads_created_idx     on public.leads (created_at desc, id);
+create index if not exists leads_status_idx      on public.leads (status, created_at desc);
+create index if not exists leads_industry_idx    on public.leads (industry);
+create index if not exists leads_location_idx    on public.leads (location);
+create index if not exists leads_score_idx       on public.leads (lead_score);
+create index if not exists leads_ws_idx          on public.leads (website_status);
+create index if not exists leads_source_idx      on public.leads (source);
+create index if not exists leads_site_search_idx on public.leads (site_search);
+create index if not exists leads_assigned_idx    on public.leads (assigned_to);
+create index if not exists leads_followup_idx    on public.leads (follow_up_date) where follow_up_date is not null;
+create index if not exists leads_website_idx     on public.leads (website) where website is not null;
+create index if not exists leads_queue_idx       on public.leads (score_rank, last_contacted nulls first, created_at)
+  where status not in ('Won', 'Lost');
+create index if not exists activities_lead_idx   on public.activities (lead_id, created_at desc);
+create index if not exists messages_lead_idx     on public.messages (lead_id, created_at desc);
+create index if not exists call_logs_lead_idx    on public.call_logs (lead_id, created_at desc);
+create index if not exists call_logs_created_idx on public.call_logs (created_at desc);
+
+-- Dashboard numbers in one go
+create or replace function public.tm_lead_stats() returns json language sql stable security invoker as $$
+  select json_build_object(
+    'total', count(*),
+    'no_website', count(*) filter (where website_status = 'No Website'),
+    'hot', count(*) filter (where lead_score = 'Hot'),
+    'contacted', count(*) filter (where status in ('Contacted', 'Replied', 'Interested', 'Proposal Sent')),
+    'replied', count(*) filter (where status = 'Replied'),
+    'won', count(*) filter (where status = 'Won'),
+    'followups', count(*) filter (where follow_up_date is not null and status not in ('Won', 'Lost')),
+    'newest', max(created_at))
+  from public.leads
+$$;
+
+-- Choices for the Industry and City filters (most common first)
+create or replace function public.tm_lead_facets() returns json language sql stable security invoker as $$
+  select json_build_object(
+    'industries', (select coalesce(json_agg(industry order by industry), '[]') from
+                    (select industry from public.leads where industry is not null and industry <> '' group by industry order by count(*) desc limit 1000) a),
+    'cities', (select coalesce(json_agg(location order by location), '[]') from
+                    (select location from public.leads where location is not null and location <> '' group by location order by count(*) desc limit 2000) b))
+$$;
+
+-- Pipeline column counts (optionally only names containing q)
+create or replace function public.tm_status_counts(q text default null) returns json language sql stable security invoker as $$
+  select coalesce(json_object_agg(coalesce(status, 'New'), n), '{}') from
+    (select status, count(*) n from public.leads where q is null or q = '' or search_text like '%' || lower(q) || '%' group by status) s
+$$;
+
+-- Team page: per person
+create or replace function public.tm_team_stats() returns json language sql stable security invoker as $$
+  select coalesce(json_agg(t), '[]') from (
+    select coalesce(nullif(assigned_to, ''), 'Unassigned') as name, count(*) as added,
+           count(*) filter (where status in ('Contacted', 'Replied', 'Interested', 'Proposal Sent')) as contacted,
+           count(*) filter (where status = 'Replied') as replied,
+           count(*) filter (where status = 'Won') as won
+    from public.leads group by 1) t
+$$;
+
+grant execute on function public.tm_lead_stats(), public.tm_lead_facets(), public.tm_status_counts(text), public.tm_team_stats(), public.tm_phone_key(text) to authenticated;
+
+-- Duplicate numbers already in the table (should be none before the unique rule below)
+-- select phone_key, count(*) from public.leads where phone_key is not null group by 1 having count(*) > 1;
+-- One lead per phone number, enforced by the database (the extension relies on this):
+create unique index if not exists leads_phone_key_unique on public.leads (phone_key);

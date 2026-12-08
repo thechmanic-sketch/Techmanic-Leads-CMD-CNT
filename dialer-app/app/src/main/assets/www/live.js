@@ -9,7 +9,8 @@
   const _load = loadLeads;
   loadLeads = async function () {
     await _load();
-    lastSync = newest() || new Date().toISOString();
+    // the newest change in the whole database (the list on the phone is only part of it)
+    lastSync = (typeof LEADS_NEWEST !== 'undefined' && LEADS_NEWEST) || newest() || new Date().toISOString();
   };
 
   async function get(url) {
@@ -19,7 +20,7 @@
   }
 
   async function pull() {
-    if (pulling || !session || !LEADS.length || document.hidden) return;
+    if (pulling || !session || !lastSync || document.hidden) return;
     if (!lastSync) lastSync = newest();
     if (!lastSync) return;
     pulling = true;
@@ -35,7 +36,7 @@
       rows.forEach(row => {
         const cur = byId.get(row.id);
         if (cur) { Object.assign(cur, row); changedIds.add(row.id); }   // same object as in the call list, so it updates there too
-        else { LEADS.push(row); byId.set(row.id, row); added++; }
+        else if (LEADS.length < 20000) { LEADS.push(row); byId.set(row.id, row); added++; }
       });
 
       if ((current === 'dial' || current === 'outcome') && added && typeof buildQueue === 'function') {
