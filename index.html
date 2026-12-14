@@ -3151,6 +3151,19 @@ function buildQuoteHTML(q){
     html+='<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px 18px;margin-bottom:24px;font-size:13px;color:#14532d;line-height:1.7;"><b>Payment:</b> '+
       (q.project_total!==0?'60% deposit of <b>'+qf(q.deposit)+'</b> to start, balance of '+qf(q.balance)+' on completion.':'')+
       (q.recurring_total?' Hosting / email of <b>'+qf(q.recurring_total)+'</b> paid in full with the deposit (no promo on hosting or email).':'')+'</div>';}
+  /* Hosting choices for each website / store (ZAR) */
+  if(!isZW)(q.items||[]).forEach(function(i){
+    var pk=ALL_PACKAGES.find(function(p){return p.hosting&&p.name===i.desc;});
+    if(!pk)return;
+    var td='padding:8px 12px;border-bottom:1px solid #eee;font-size:13px;';
+    html+='<div style="margin-bottom:24px;"><div style="font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#1a1a2e;font-weight:700;margin-bottom:8px;">Hosting for '+esc(pk.name)+' <span style="text-transform:none;letter-spacing:0;font-weight:400;color:#666;">(.co.za domain included, no promo)</span></div>';
+    html+='<table style="width:100%;border-collapse:collapse;"><thead><tr style="background:#f1f5f9;"><th style="'+td+'text-align:left;">Term</th><th style="'+td+'text-align:right;">Price</th><th style="'+td+'text-align:right;">Per month</th><th style="'+td+'text-align:right;">Saving</th></tr></thead><tbody>';
+    HOSTING_TERMS.forEach(function(h){
+      var price=hostingPrice(pk.hosting,h.months);
+      html+='<tr><td style="'+td+'">'+esc(h.label)+'</td><td style="'+td+'text-align:right;font-weight:700;">R'+price.toLocaleString('en-ZA',{minimumFractionDigits:2})+'</td><td style="'+td+'text-align:right;">R'+Math.round(price/h.months)+'</td><td style="'+td+'text-align:right;color:#16a34a;">'+(h.off?Math.round(h.off*100)+'% off':'&mdash;')+'</td></tr>';
+    });
+    html+='</tbody></table></div>';
+  });
   /* Contact to accept */
   html+='<div style="background:#eff8ff;border:1px solid #bfdbfe;border-radius:10px;padding:18px;margin-bottom:24px;">';
   html+='<div style="font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#1d4ed8;font-weight:700;margin-bottom:8px;">To Accept This Quote</div>';
