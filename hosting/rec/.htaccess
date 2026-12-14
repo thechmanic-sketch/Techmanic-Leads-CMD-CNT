@@ -1,0 +1,11 @@
+# Only the two scripts can be called; the shared login helper can't be opened directly.
+<Files "_auth.php">
+  Require all denied
+</Files>
+Options -Indexes
+# Pass the login header through to PHP (some Apache setups drop it)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+</IfModule>

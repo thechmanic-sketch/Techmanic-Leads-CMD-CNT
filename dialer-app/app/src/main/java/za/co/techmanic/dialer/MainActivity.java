@@ -2,17 +2,20 @@ package za.co.techmanic.dialer;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ContentUris;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.CallLog;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.telephony.TelephonyManager;
 import android.view.WindowManager;
@@ -371,6 +374,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        stopPlayer();
+        super.onDestroy();
+    }
+
+    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         web.evaluateJavascript("window.onPermissionsChanged && window.onPermissionsChanged()", null);
@@ -398,8 +407,219 @@ public class MainActivity extends Activity {
         return d.length() > 9 ? d.substring(d.length() - 9) : d;
     }
 
+    /* ---------------- call recordings (made by the phone's own Phone app) ---------------- */
+
+    private static final int REQ_REC = 8;
+    private MediaPlayer player;
+    private String playing = null;
+
+    private String recPerm() {
+        return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    private static boolean looksLikeCallRecording(String path, String name) {
+        String p = (path == null ? "" : path).toLowerCase(), n = (name == null ? "" : name).toLowerCase();
+        return p.contains("call") || n.startsWith("call") || n.contains("call recording") || n.contains("callrecord");
+    }
+
+    private static String ext(String name) {
+        int i = name == null ? -1 : name.lastIndexOf('.');
+        return i < 0 ? "" : name.substring(i + 1).toLowerCase();
+    }
+
+    /**
+     * The phone's recording of a call: made between the call's start and a few minutes after it ended.
+     * A file whose name holds the number wins; otherwise the call recording closest to the call's end.
+     */
+    private JSONObject findRecording(String number, long startMs, long durationSec) throws Exception {
+        String want = tail(number);
+        long from = startMs - 60_000, to = startMs + durationSec * 1000 + 15 * 60_000, end = startMs + durationSec * 1000;
+        JSONObject best = null;
+        long bestScore = Long.MAX_VALUE;
+
+        // 1. the media index (where Samsung's recorder registers its files)
+        Uri base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        String[] cols = Build.VERSION.SDK_INT >= 29
+                ? new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.SIZE, MediaStore.Audio.Media.DURATION, MediaStore.MediaColumns.RELATIVE_PATH}
+                : new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.SIZE, MediaStore.Audio.Media.DURATION, MediaStore.MediaColumns.DATA};
+        try (Cursor c = getContentResolver().query(base, cols,
+                MediaStore.MediaColumns.DATE_MODIFIED + " >= ? AND " + MediaStore.MediaColumns.DATE_MODIFIED + " <= ?",
+                new String[]{String.valueOf(from / 1000), String.valueOf(to / 1000)}, null)) {
+            while (c != null && c.moveToNext()) {
+                String name = c.getString(1), path = c.getString(6);
+                if (!looksLikeCallRecording(path, name)) continue;
+                long when = c.getLong(3) * 1000;
+                boolean nameMatch = !want.isEmpty() && name != null && name.replaceAll("\\D", "").contains(want);
+                long score = (nameMatch ? 0 : 1_000_000_000L) + Math.abs(when - end);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = new JSONObject();
+                    best.put("uri", ContentUris.withAppendedId(base, c.getLong(0)).toString());
+                    best.put("name", name);
+                    best.put("date", when);
+                    best.put("size", c.getLong(4));
+                    best.put("duration", c.getLong(5) / 1000);
+                    best.put("matchedNumber", nameMatch);
+                }
+            }
+        }
+        if (best != null) return best;
+
+        // 2. not indexed yet: look in Samsung's folders directly
+        File root = android.os.Environment.getExternalStorageDirectory();
+        for (String dir : new String[]{"Recordings/Call", "Call", "Recordings/Call recordings", "Music/Call Recordings"}) {
+            File[] files = new File(root, dir).listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                long when = f.lastModified();
+                if (!f.isFile() || when < from || when > to) continue;
+                boolean nameMatch = !want.isEmpty() && f.getName().replaceAll("\\D", "").contains(want);
+                long score = (nameMatch ? 0 : 1_000_000_000L) + Math.abs(when - end);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = new JSONObject();
+                    best.put("uri", Uri.fromFile(f).toString());
+                    best.put("name", f.getName());
+                    best.put("date", when);
+                    best.put("size", f.length());
+                    best.put("duration", 0);
+                    best.put("matchedNumber", nameMatch);
+                }
+            }
+        }
+        return best;
+    }
+
+    private InputStream openRecording(String uri) throws Exception {
+        Uri u = Uri.parse(uri);
+        if ("file".equals(u.getScheme())) return new java.io.FileInputStream(new File(u.getPath()));
+        return getContentResolver().openInputStream(u);
+    }
+
+    private void stopPlayer() {
+        if (player != null) { try { player.stop(); } catch (Exception ignored) { } player.release(); player = null; }
+        String was = playing;
+        playing = null;
+        if (was != null) js("window.onRecPlay && window.onRecPlay(" + JSONObject.quote(was) + ", false)");
+    }
+
+    /** Send a recording to the website's upload script. Result: window.onRecUpload(key, ok, json). */
+    private void uploadRecording(String key, String uri, String url, String token, String fieldsJson) {
+        new Thread(() -> {
+            String result;
+            boolean ok = false;
+            String boundary = "----tm" + System.currentTimeMillis();
+            try {
+                JSONObject fields = new JSONObject(fieldsJson == null || fieldsJson.isEmpty() ? "{}" : fieldsJson);
+                String name = fields.optString("filename", "recording.m4a");
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(120000);
+                c.setDoOutput(true);
+                c.setChunkedStreamingMode(64 * 1024);
+                c.setRequestMethod("POST");
+                c.setRequestProperty("Authorization", "Bearer " + token);
+                c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                try (OutputStream os = c.getOutputStream(); InputStream in = openRecording(uri)) {
+                    java.util.Iterator<String> it = fields.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + k + "\"\r\n\r\n" + fields.optString(k) + "\r\n").getBytes("UTF-8"));
+                    }
+                    os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name.replace("\"", "") + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes("UTF-8"));
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    os.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
+                }
+                int code = c.getResponseCode();
+                InputStream body = code < 400 ? c.getInputStream() : c.getErrorStream();
+                result = body == null ? "{}" : new String(readAll(body), "UTF-8");
+                ok = code == 200;
+                c.disconnect();
+            } catch (Exception e) {
+                result = "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            }
+            String json = result.trim().startsWith("{") ? result : "{\"error\":" + JSONObject.quote(result) + "}";
+            js("window.onRecUpload && window.onRecUpload(" + JSONObject.quote(key) + ", " + ok + ", " + json + ")");
+        }).start();
+    }
+
     /** Methods the page can call as window.Android.xxx() */
     private class Bridge {
+
+        /* ----- call recordings ----- */
+
+        @JavascriptInterface
+        public boolean recPermission() { return has(recPerm()); }
+
+        @JavascriptInterface
+        public void requestRecPermission() {
+            runOnUiThread(() -> MainActivity.this.requestPermissions(new String[]{recPerm()}, REQ_REC));
+        }
+
+        /** {found, uri, name, date, size, duration, matchedNumber} */
+        @JavascriptInterface
+        public String findRecording(String number, double startMs, double durationSec) {
+            try {
+                if (!has(recPerm())) return "{\"found\":false,\"error\":\"no-permission\"}";
+                JSONObject o = MainActivity.this.findRecording(number, (long) startMs, (long) durationSec);
+                if (o == null) return "{\"found\":false}";
+                o.put("found", true);
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"found\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            }
+        }
+
+        /** Still on the phone? */
+        @JavascriptInterface
+        public boolean recExists(String uri) {
+            try (InputStream in = openRecording(uri)) { return in != null; } catch (Exception e) { return false; }
+        }
+
+        /** Play, or stop if this one is already playing. window.onRecPlay(uri, playing) */
+        @JavascriptInterface
+        public void playRecording(String uri) {
+            runOnUiThread(() -> {
+                boolean same = uri.equals(playing);
+                stopPlayer();
+                if (same) return;
+                try {
+                    player = new MediaPlayer();
+                    Uri u = Uri.parse(uri);
+                    if ("file".equals(u.getScheme())) player.setDataSource(u.getPath());
+                    else player.setDataSource(MainActivity.this, u);
+                    player.setOnCompletionListener(mp -> stopPlayer());
+                    player.prepare();
+                    player.start();
+                    playing = uri;
+                    js("window.onRecPlay && window.onRecPlay(" + JSONObject.quote(uri) + ", true)");
+                } catch (Exception e) {
+                    stopPlayer();
+                    js("window.onRecPlay && window.onRecPlay(" + JSONObject.quote(uri) + ", false, " + JSONObject.quote(String.valueOf(e.getMessage())) + ")");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopRecording() { runOnUiThread(MainActivity.this::stopPlayer); }
+
+        /** Upload to the website (only techmanic.talenttrade.co.za). */
+        @JavascriptInterface
+        public void uploadRecording(String key, String uri, String url, String token, String fieldsJson) {
+            if (!url.startsWith("https://techmanic.talenttrade.co.za/")) return;
+            MainActivity.this.uploadRecording(key, uri, url, token, fieldsJson);
+        }
+
+        /** Open the Phone app's settings so recording can be switched on. */
+        @JavascriptInterface
+        public void openCallSettings() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent("android.telecom.action.SHOW_CALL_SETTINGS")); }
+                catch (Exception e) { try { startActivity(new Intent(Intent.ACTION_DIAL)); } catch (Exception ignored) { } }
+            });
+        }
 
         @JavascriptInterface
         public String permissions() {

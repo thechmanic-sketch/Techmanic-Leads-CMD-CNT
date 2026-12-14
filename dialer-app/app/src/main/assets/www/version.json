@@ -1,5 +1,5 @@
 {
-  "web": 14,
+  "web": 15,
   "minNative": 1,
   "files": [
     "index.html",
@@ -10,7 +10,8 @@
     "whatsapp.js",
     "pitch.js",
     "callscript.js",
-    "live.js"
+    "live.js",
+    "recordings.js"
   ],
-  "notes": "Batches of 60 that carry on after you reopen the app, Previous lead button, Redial, Save only / Save & WhatsApp, cell / landline filter"
+  "notes": "Call recordings: link the Samsung recording to each answered call, play it from the lead, optional upload to the website"
 }

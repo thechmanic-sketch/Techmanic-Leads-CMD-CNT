@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <!-- know when a call has ended -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- find the phone's own call recordings (Samsung saves them in Recordings/Call) to link them to leads -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- install app updates downloaded from GitHub (Android still asks you to tap Install) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

@@ -311,6 +311,9 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
 .svc-promo{border:1px dashed var(--accent);border-radius:8px;padding:6px 8px;margin:2px 0 6px;font-size:12.5px;background:rgba(57,217,138,.06)}
 .svc-promo b{font-family:'JetBrains Mono';font-size:16px;color:var(--accent)}
 .svc-promo b.dep{font-size:13px}
+.rec-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:6px;border-radius:var(--r2);background:rgba(77,171,247,.1);border:1px solid rgba(77,171,247,.45);border-left:4px solid #4dabf7}
+.rec-item .rec-text{font-size:13px}
+.rec-item .rec-local{font-size:12px;color:var(--muted);white-space:nowrap}
 .svc-price .per{font-size:12px;color:var(--muted);margin-left:2px}
 .svc-hosting{font-size:12px;line-height:1.55;border:1px solid rgba(77,171,247,.55);border-left:4px solid #4dabf7;border-radius:8px;padding:7px 9px;margin:4px 0 8px;background:rgba(77,171,247,.13);color:var(--text)}
 .svc-hosting b{color:#74c0fc}
@@ -1863,6 +1866,23 @@ $('#calls-csv').onclick=async()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='calls-'+$('#calls-range').value+'.csv';a.click();
 };
 
+/* CALL RECORDINGS: uploaded by the dialer app to /rec/ (stored outside the public folder; the CRM login is checked) */
+let _recUrl=null;
+async function playRecording(file,btn){
+  const audio=$('#rec-audio');if(!audio)return;
+  const was=btn.textContent;btn.disabled=true;btn.textContent='Loading…';
+  try{
+    const {data:{session}}=await sb.auth.getSession();
+    if(!session){toast('Sign in again to play recordings','err');return;}
+    const r=await fetch('rec/get.php?f='+encodeURIComponent(file),{headers:{Authorization:'Bearer '+session.access_token}});
+    if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).error||m;}catch(e){}toast('Can\'t play it: '+m,'err');return;}
+    if(_recUrl)URL.revokeObjectURL(_recUrl);
+    _recUrl=URL.createObjectURL(await r.blob());
+    audio.src=_recUrl;audio.style.display='';btn.parentNode.after(audio);audio.play().catch(()=>{});
+  }catch(e){toast('Can\'t play it: '+e.message,'err');}
+  finally{btn.disabled=false;btn.textContent=was;}
+}
+
 /* LEAD DETAIL */
 async function openDetail(id){
   detailId=id;
@@ -1895,8 +1915,11 @@ async function openDetail(id){
   bodyHtml+='<div class="section-title">Notes</div><textarea id="detail-notes" style="width:100%;min-height:80px;background:var(--card);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:var(--r2);font-size:13.5px;outline:none;resize:vertical">'+esc(l.notes||'')+'</textarea><button class="btn btn-ghost btn-sm" id="save-notes-btn" style="margin-top:8px">Save notes</button>';
   if(calls.length){bodyHtml+='<div class="section-title">Call history</div>'+calls.map(c=>'<div class="call-item"><div class="call-outcome">'+esc(c.outcome)+(c.duration_seconds!=null?' <span style="color:var(--muted);font-weight:400">· '+(c.duration_seconds>0?Math.floor(c.duration_seconds/60)+':'+String(c.duration_seconds%60).padStart(2,'0'):'no answer')+'</span>':'')+'</div><div class="call-meta">'+esc(c.logged_by||'')+' · '+fmtDate(c.created_at)+(c.notes?' — '+esc(c.notes):'')+'</div></div>').join('');}
   bodyHtml+='<div class="section-title">Message history</div>'+(msgs.length?msgs.map(m=>'<div class="msg-item"><div class="msg-meta"><span>'+esc(m.template_name||'Custom')+'</span><span>'+fmtDate(m.created_at)+'</span></div><div class="msg-text">'+esc(m.message_text)+'</div></div>').join(''):'<div style="font-size:13px;color:var(--muted)">No messages yet.</div>');
-  bodyHtml+='<div class="section-title">Activity timeline</div><div class="timeline">'+(acts.length?acts.map(a=>'<div class="tl-item"><div class="tl-dot"></div><div><div class="tl-text">'+esc(a.detail||a.type)+'</div><div class="tl-time">'+new Date(a.created_at).toLocaleString('en-ZA')+'</div></div></div>').join(''):'<div style="font-size:13px;color:var(--muted)">No activity yet.</div>')+'</div>';
+  const recActs=acts.filter(a=>a.type==='recording'||/: (🎙|⬆) Call recording /.test(a.detail||''));
+  if(recActs.length){bodyHtml+='<div class="section-title">Call recordings</div>'+recActs.map(a=>{const m=/\[rec:([^\]]+)\]/.exec(a.detail||'');return '<div class="rec-item"><div><div class="rec-text">'+esc((a.detail||'').replace(/\s*\[rec:[^\]]+\]/,''))+'</div><div class="tl-time">'+new Date(a.created_at).toLocaleString('en-ZA')+'</div></div>'+(m?'<button class="btn btn-ghost btn-sm" data-rec="'+esc(m[1])+'">▶ Play</button>':'<span class="rec-local">On the phone</span>')+'</div>';}).join('')+'<audio id="rec-audio" controls style="width:100%;margin:6px 0 4px;display:none"></audio>';}
+  bodyHtml+='<div class="section-title">Activity timeline</div><div class="timeline">'+(acts.length?acts.map(a=>'<div class="tl-item"><div class="tl-dot"></div><div><div class="tl-text">'+esc((a.detail||a.type||'').replace(/\s*\[rec:[^\]]+\]/,''))+'</div><div class="tl-time">'+new Date(a.created_at).toLocaleString('en-ZA')+'</div></div></div>').join(''):'<div style="font-size:13px;color:var(--muted)">No activity yet.</div>')+'</div>';
   $('#detail-body').innerHTML=bodyHtml;
+  $$('#detail-body [data-rec]').forEach(b=>b.onclick=()=>playRecording(b.dataset.rec,b));
   $('#detail-status-sel').onchange=async e=>{await changeStatus(id,e.target.value);openDetail(id);};
   $('#save-notes-btn').onclick=async()=>{const ok=await dbUpdateLead(id,{notes:$('#detail-notes').value});if(ok){logActivity(id,'Notes updated');toast('Notes saved');}};
   $('#detail-edit').onclick=()=>{hideModal('m-detail');openEdit(id);};
