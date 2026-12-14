@@ -34,6 +34,7 @@
     <button id="m-gap">⏱ Time to read before each call</button>
     <button id="m-portfolio">💬 Example site link for WhatsApp</button>
     <button id="m-target">🎯 Change daily target</button>
+    <button id="m-batch">📦 Leads per batch</button>
     <button id="m-update">⟳ Check for updates</button>
     <button id="m-logout">⎋ Sign out</button>
     <div class="muted small" id="m-ver"></div>
@@ -75,6 +76,7 @@
       <label class="check"><input id="q-auto" type="checkbox" checked> Auto-dial next</label>
     </div>
     <button id="q-start" class="btn primary big">📞 Start calling</button>
+    <button id="q-newbatch" class="link small center-block hidden" type="button">Start a new batch instead</button>
     <div id="q-count" class="muted small center"></div>
   </div>
 </section>
@@ -84,7 +86,7 @@
   <header class="top slim">
     <button id="d-stop" class="icon" aria-label="Stop">✕</button>
     <div class="center"><div class="small muted" id="d-pos"></div><div class="small"><b id="d-today">0</b> / <span id="d-target">50</span> today</div></div>
-    <button id="d-skip" class="icon" aria-label="Skip">⏭</button>
+    <div class="hdr-r"><button id="d-prev" class="icon" aria-label="Previous lead">⏮</button><button id="d-skip" class="icon" aria-label="Skip">⏭</button></div>
   </header>
 
   <div class="card lead">
@@ -175,7 +177,7 @@
 <section id="v-done" class="view hidden">
   <div class="card center done">
     <div class="big-emoji">✅</div>
-    <h1>List finished</h1>
+    <h1>Batch finished</h1>
     <p class="muted" id="done-text"></p>
     <button id="done-home" class="btn primary big">Back to start</button>
   </div>

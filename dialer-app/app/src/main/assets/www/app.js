@@ -151,6 +151,23 @@ let calledThisSession = new Set();
 let call = null;          // {lead, number, start, duration}
 let stats = { calls: 0, answered: 0, talk: 0, interested: 0 };
 let target = LS.get('dl_target', 50);
+/* A batch: the leads you started calling, kept on the phone with your place in it, so closing
+   and reopening the app carries on where you were until the whole batch is done. */
+let batchSize = LS.get('dl_batch_size', 60);
+let batch = LS.get('dl_batch', null);   // {leads, pos, label, size, started}
+function batchSave() {
+  if (!batch) return;
+  batch.leads = queue; batch.pos = qi;
+  LS.set('dl_batch', batch);
+}
+function batchClear() { batch = null; LS.del('dl_batch'); }
+const batchActive = () => !!(batch && batch.leads && batch.pos < batch.leads.length);
+function listLabel() {
+  const t = { new: 'New', due: 'Follow-ups due', noanswer: 'No answer before', interested: 'Interested', all: 'All open' }[qType] || qType;
+  const p = { mobile: 'cell phones', landline: 'landlines' }[qPhone];
+  const f = $('#q-filter').value.trim();
+  return [t, p, f].filter(Boolean).join(' · ');
+}
 let outcome = null, autoTimer = null, cdTimer = null, waitTimer = null;
 
 /* ================= Data =================
@@ -303,6 +320,15 @@ function renderHome() {
   const n = Math.max(local, QUEUE_TOTAL - calledThisSession.size);
   $('#q-count').textContent = n.toLocaleString('en-ZA') + ' lead' + (n === 1 ? '' : 's') + ' in this list';
   $('#q-start').disabled = !n;
+  if (batchActive()) {
+    $('#q-start').disabled = false;
+    $('#q-start').textContent = '▶ Continue batch: lead ' + (batch.pos + 1) + ' of ' + batch.leads.length;
+    $('#q-count').textContent = 'Batch: ' + (batch.label || 'leads') + ' · ' + (batch.leads.length - batch.pos) + ' left. The list above is for your next batch.';
+    $('#q-newbatch').classList.remove('hidden');
+  } else {
+    $('#q-start').textContent = '📞 Start calling (' + Math.min(batchSize, n).toLocaleString('en-ZA') + ' leads)';
+    $('#q-newbatch').classList.add('hidden');
+  }
 }
 
 function renderPerms() {
@@ -326,8 +352,9 @@ function renderLead() {
   const l = queue[qi];
   if (!l) return finishList();
   // fetch the next leads of this list before you get to the end
-  if (queue.length - qi <= 25 && !QUEUE_DONE) moreLeads().then(n => { if (n) $('#d-pos').textContent = 'Lead ' + (qi + 1) + ' of ' + queue.length; });
-  $('#d-pos').textContent = 'Lead ' + (qi + 1) + ' of ' + queue.length;
+  batchSave();
+  $('#d-pos').textContent = 'Lead ' + (qi + 1) + ' of ' + queue.length + ' in this batch';
+  $('#d-prev').disabled = qi === 0;
   $('#d-today').textContent = stats.calls;
   const sc = l.lead_score || 'Warm';
   $('#d-score').textContent = sc; $('#d-score').className = 'pill ' + sc.toLowerCase();
@@ -353,12 +380,37 @@ function stage(s) {
   $('#d-countdown').classList.toggle('hidden', s !== 'countdown');
 }
 
+/* get the latest of the batch's leads (someone may have changed one in the CRM) */
+async function refreshBatchLeads() {
+  try {
+    const ids = queue.slice(qi).map(l => l.id);
+    for (let i = 0; i < ids.length; i += 100) {
+      const { rows } = await fetchLeads('leads?select=*&id=in.(' + ids.slice(i, i + 100).join(',') + ')');
+      const byId = new Map(rows.map(r => [r.id, r]));
+      queue.forEach(l => { const r = byId.get(l.id); if (r) Object.assign(l, r); });
+    }
+    batchSave();
+  } catch (e) { /* offline: the copy on the phone is fine */ }
+}
 async function startSession() {
   const prob = callingHoursProblem();
   if (prob && !(await uiConfirm(prob + '\n\nCall anyway?', { ok: 'Call anyway' }))) return;
-  queue = buildQueue();
-  qi = 0;
-  if (!queue.length) return toast('No leads in this list', 'err');
+  if (batchActive()) {
+    queue = batch.leads; qi = batch.pos;
+    refreshBatchLeads();
+  } else {
+    // a new batch: the first leads of the list you chose (fetch more if the phone has fewer)
+    $('#q-start').disabled = true;
+    queue = [];
+    let list = buildQueue();
+    for (let t = 0; list.length < batchSize && !QUEUE_DONE && t < 10; t++) { if (!(await moreLeads())) break; list = buildQueue(); }
+    $('#q-start').disabled = false;
+    queue = list.slice(0, batchSize);
+    qi = 0;
+    if (!queue.length) { renderHome(); return toast('No leads in this list', 'err'); }
+    batch = { leads: queue, pos: 0, label: listLabel(), size: queue.length, started: new Date().toISOString() };
+    batchSave();
+  }
   if (NATIVE) Android.keepAwake(true);
   show('dial');
   renderLead();
@@ -537,11 +589,11 @@ function countdown() {
 }
 
 async function finishList() {
-  // more leads in this list on the server? carry on with them
-  if (!QUEUE_DONE && (await moreLeads()) && queue[qi]) return renderLead();
   clearTimers();
   if (NATIVE) Android.keepAwake(false);
-  $('#done-text').textContent = 'You\'ve worked through this list. Today: ' + stats.calls + ' calls, ' + stats.answered + ' answered, ' + fmtDur(stats.talk) + ' talk time.';
+  const size = queue.length;
+  batchClear();
+  $('#done-text').textContent = 'Batch done: ' + size + ' lead' + (size === 1 ? '' : 's') + '. Start calling again for the next batch. Today: ' + stats.calls + ' calls, ' + stats.answered + ' answered, ' + fmtDur(stats.talk) + ' talk time.';
   show('done');
 }
 
@@ -570,6 +622,17 @@ $('#m-gap').onclick = async () => {
   $('#menu').classList.add('hidden');
   const v = parseInt(await uiPrompt('Seconds to read the profile before each auto-dial (5–60)', LS.get('dl_gap', 10), { type: 'number', ok: 'Save' }), 10);
   if (v >= 3 && v <= 120) { LS.set('dl_gap', v); toast('Next calls wait ' + v + ' seconds'); }
+};
+$('#m-batch').onclick = async () => {
+  $('#menu').classList.add('hidden');
+  const v = parseInt(await uiPrompt('Leads per batch (5–300). A batch carries on after you close the app, until it is done.', batchSize, { type: 'number', ok: 'Save' }), 10);
+  if (v >= 5 && v <= 300) { batchSize = v; LS.set('dl_batch_size', v); toast('New batches have ' + v + ' leads'); renderHome(); }
+};
+$('#q-newbatch').onclick = async () => {
+  if (!batchActive()) return;
+  const left = batch.leads.length - batch.pos;
+  if (!(await uiConfirm('Leave this batch (' + left + ' leads not called yet) and start a new one from the list above?', { ok: 'New batch', danger: true }))) return;
+  batchClear(); renderHome();
 };
 $('#m-target').onclick = async () => {
   $('#menu').classList.add('hidden');
@@ -602,6 +665,7 @@ $('#q-auto').onchange = () => LS.set('dl_auto', $('#q-auto').checked);
 $('#q-start').onclick = startSession;
 
 $('#d-call').onclick = dial;
+$('#d-prev').onclick = () => { if (qi <= 0) return; clearTimers(); qi--; renderLead(); toast('Back to ' + (queue[qi].business_name || 'the previous lead')); };
 $('#d-skip').onclick = () => { clearTimers(); if (queue[qi]) calledThisSession.add(queue[qi].id); qi++; renderLead(); };
 $('#d-stop').onclick = async () => { if (await uiConfirm('Stop calling and go back to the home screen?', { ok: 'Stop calling', cancel: 'Keep calling', danger: true })) stopSession(); };
 $('#d-ended').onclick = () => checkCallEnded(true);

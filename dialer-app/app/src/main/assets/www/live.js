@@ -39,15 +39,7 @@
         else if (LEADS.length < 20000) { LEADS.push(row); byId.set(row.id, row); added++; }
       });
 
-      if ((current === 'dial' || current === 'outcome') && added && typeof buildQueue === 'function') {
-        const inList = new Set(queue.map(q => q.id));
-        const extra = buildQueue().filter(l => !inList.has(l.id));
-        if (extra.length) {
-          queue.push(...extra);
-          $('#d-pos').textContent = 'Lead ' + (qi + 1) + ' of ' + queue.length;
-          toast(extra.length + ' new lead' + (extra.length === 1 ? '' : 's') + ' added to this list', 'ok');
-        }
-      }
+      // new leads wait for your next batch (a batch stays the size you started it with)
       if (current === 'home') {
         renderHome();
         if (added) toast(added + ' new lead' + (added === 1 ? '' : 's') + ' just came in', 'ok');
