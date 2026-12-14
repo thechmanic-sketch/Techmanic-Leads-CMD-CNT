@@ -1,6 +1,7 @@
 /* Techmanic Dialer — WhatsApp follow-up after a call.
-   On the outcome screen a ready message for that outcome is shown (editable).
-   Saving opens WhatsApp with it; auto-dial waits until you come back.
+   On the outcome screen a ready message for that outcome is shown (editable), with two buttons:
+   "Save only" and "Save & WhatsApp" (opens WhatsApp with it; auto-dial waits until you come back).
+   The automatic "No answer" save is a plain save.
    The message is logged in the CRM (messages + activity), like the CRM's own
    WhatsApp button. Uses app.js (queueOp, normPhone, intl, me, LS, call, outcome,
    clearTimers, stage, countdown) and profile.js (isMobileZA). */
@@ -13,8 +14,6 @@ const WA_DEFAULTS = {
   'Voicemail': 'Hi 👋 {me} from Techmanic here. I just left you a voicemail. Quick one: when people find {business_name} on Google Maps, where do you send them? A website, or just the pin?',
   'Not interested': 'Thanks for your time today 🙏 If you ever want a website for {business_name}, just reply here. All the best!'
 };
-/* Ticked by default for these; "Not interested" is offered but unticked. */
-const WA_ON_BY_DEFAULT = ['Interested', 'Call back', 'No answer', 'Voicemail'];
 let waPending = false;
 
 function waName() {
@@ -44,32 +43,37 @@ function waTemplate(o) { return (LS.get('dl_wa_tpl', {})[o]) || WA_DEFAULTS[o] |
 /* Called when an outcome is picked (and when the call-back date changes). */
 function waPrepare() {
   const box = $('#o-wa');
-  if (!call || !outcome || !WA_DEFAULTS[outcome] || call.noCall) { box.classList.add('hidden'); return; }
+  if (!call || !outcome || !WA_DEFAULTS[outcome] || call.noCall) { box.classList.add('hidden'); waSaveLabel(); return; }
   const l = call.lead, num = waNumberFor(l);
   box.classList.remove('hidden');
   if (!num.ok) {
-    $('#o-wa-on').checked = false; $('#o-wa-on').disabled = true;
     $('#o-wa-body').classList.add('hidden');
     $('#o-wa-hint').textContent = '☎️ Landline (' + num.n + '): WhatsApp won\'t reach them.';
+    waSaveLabel();
     return;
   }
-  $('#o-wa-on').disabled = false;
+  $('#o-wa-body').classList.remove('hidden');
   if (box.dataset.for !== l.id + '|' + outcome) {
     box.dataset.for = l.id + '|' + outcome;
-    $('#o-wa-on').checked = WA_ON_BY_DEFAULT.includes(outcome);
     $('#o-wa-text').value = waFill(waTemplate(outcome), l);
     $('#o-wa-text').dataset.edited = '';
   } else if (!$('#o-wa-text').dataset.edited) {
     $('#o-wa-text').value = waFill(waTemplate(outcome), l); // e.g. call-back time changed
   }
-  $('#o-wa-body').classList.toggle('hidden', !$('#o-wa-on').checked);
-  $('#o-wa-hint').textContent = $('#o-wa-on').checked ? 'Opens WhatsApp to ' + num.n + ' when you save. Tap Send there.' : '';
+  $('#o-wa-hint').textContent = '"Save & WhatsApp" opens WhatsApp to ' + num.n + '. Tap Send there.';
   waSaveLabel();
 }
 
+/* Two buttons when a WhatsApp can go out, else one "Save" button. */
+function waCan() {
+  return !!(call && outcome && !call.noCall && WA_DEFAULTS[outcome] && !$('#o-wa').classList.contains('hidden') && waNumberFor(call.lead).ok);
+}
 function waSaveLabel() {
-  const on = !$('#o-wa').classList.contains('hidden') && $('#o-wa-on').checked;
-  $('#o-save').textContent = on ? 'Save & WhatsApp' : 'Save & next';
+  const can = waCan();
+  $('#o-save-wa').classList.toggle('hidden', !can);
+  $('#o-save-wa').disabled = !outcome;
+  $('#o-save').textContent = can ? '💾 Save only' : '💾 Save';
+  $('#o-save').classList.toggle('primary', !can);
 }
 
 /* Wrap the outcome picker and the save so WhatsApp happens after saving. */
@@ -77,9 +81,9 @@ const _waPick = pickOutcome;
 pickOutcome = function (o) { _waPick(o); waPrepare(); };
 
 const _waSave = saveOutcome;
-saveOutcome = function () {
+saveOutcome = function (withWa) {
   let plan = null;
-  if (call && outcome && !call.noCall && !$('#o-wa').classList.contains('hidden') && $('#o-wa-on').checked) {
+  if (withWa === true && waCan()) {
     const text = $('#o-wa-text').value.trim();
     const num = waNumberFor(call.lead);
     if (text && num.ok) plan = { lead: call.lead, num: num.n, text, outcome };
@@ -109,9 +113,9 @@ window.onAppResumed = function () {
 };
 
 /* Screen wiring */
-$('#o-save').onclick = () => saveOutcome();
+$('#o-save').onclick = () => saveOutcome(false);
+$('#o-save-wa').onclick = () => saveOutcome(true);
 $$('.o').forEach(b => b.onclick = () => { cancelAuto(); pickOutcome(b.dataset.o); });
-$('#o-wa-on').onchange = () => { cancelAuto(); waPrepare(); };
 $('#o-wa-text').addEventListener('focus', cancelAuto);
 $('#o-wa-text').addEventListener('input', () => { $('#o-wa-text').dataset.edited = '1'; });
 $('#o-cb').addEventListener('change', waPrepare);
@@ -139,16 +143,9 @@ $('#m-portfolio').onclick = async () => {
   toast(v.trim() ? 'Example link saved' : 'Example link removed');
 };
 
-/* Show "+ WhatsApp" in the auto-save hint for no-answers. */
 const _waShowOutcome = showOutcome;
 showOutcome = function () {
+  $('#o-wa').classList.add('hidden');
   _waShowOutcome();
   waSaveLabel();
-  const hint = $('#o-auto');
-  if (hint.textContent && $('#o-wa-on').checked && !$('#o-wa').classList.contains('hidden')) {
-    const keep = setInterval(() => {
-      if (!autoTimer) return clearInterval(keep);
-      if (!/WhatsApp/.test(hint.textContent)) hint.textContent = hint.textContent.replace('"No answer"', '"No answer" + WhatsApp');
-    }, 200);
-  }
 };

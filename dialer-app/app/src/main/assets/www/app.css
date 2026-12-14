@@ -94,6 +94,7 @@ pre{white-space:pre-wrap;font:inherit;font-size:13.5px;margin:8px 0 0;color:var(
 #v-dial .actions{position:sticky;bottom:0;margin:0;padding:12px 14px 14px;background:linear-gradient(to bottom,rgba(13,17,23,0),var(--bg) 22%)}
 
 /* WhatsApp follow-up */
+.save-row{display:flex;flex-direction:column-reverse}.save-row .btn.hidden{display:none}.save-row #o-save-wa+#o-save,.save-row #o-save:not(.primary){margin-top:10px}
 .wa-box{margin-top:12px;padding:12px;border:1px solid rgba(37,211,102,.35);border-radius:12px;background:rgba(37,211,102,.06)}
 .wa-box textarea{margin-top:8px;width:100%;font-size:14px}
 .wa-tools{margin-top:6px;font-size:12.5px;color:var(--muted)}
