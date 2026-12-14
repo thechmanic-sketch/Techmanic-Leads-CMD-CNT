@@ -2127,6 +2127,14 @@ const SERVICES = {
     {name:'Professional Website',price:4000,delivery:'5 days',includes:['Premium custom design','Portfolio/gallery sections','Booking or enquiry system','Advanced UI structure','Speed optimisation','Analytics setup'],outcome:'High-trust website for established businesses'},
     {name:'Premium Website',price:4800,delivery:'7 days',includes:['Up to 12 pages','Full custom design system','Advanced forms and integrations','Full branding alignment','SEO foundation setup','Priority support 30 days'],outcome:'Complete digital presence for serious businesses'},
   ],
+  'Logo & Print Design': [
+    {name:'Flier Design (one side)',price:350,delivery:'24 hours',includes:['A5 or A4 flier','Your logo, prices and contact details','2 rounds of changes','Print-ready PDF','WhatsApp & Facebook version'],outcome:'Eye-catching flier to hand out or post online'},
+    {name:'Flier Design (two sides)',price:550,delivery:'48 hours',includes:['Front and back design','Your logo, services and prices','2 rounds of changes','Print-ready PDF','WhatsApp & Facebook version'],outcome:'Flier with room for the full offer'},
+    {name:'Poster Design',price:450,delivery:'24-48 hours',includes:['A3 or A2 poster','Event, sale or promo layout','2 rounds of changes','Print-ready PDF','Social media version'],outcome:'Poster that gets noticed on walls, in shops and online'},
+    {name:'Logo Starter',price:750,delivery:'2-3 days',includes:['2 logo ideas','2 rounds of changes','Colour and black & white versions','Transparent PNG','Profile picture for WhatsApp/Facebook'],outcome:'Clean, simple logo for a new business'},
+    {name:'Logo Professional',price:1500,delivery:'3-5 days',includes:['3 logo ideas','3 rounds of changes','All colour versions','Vector files (SVG/PDF) for printing and signs','Website icon (favicon)'],outcome:'Professional logo ready for signage, vehicles and print'},
+    {name:'Brand Starter Kit',price:2500,delivery:'5-7 days',includes:['Logo Professional','Business card design','Letterhead / quote template','Brand colours and fonts sheet','Social media cover images'],outcome:'Complete look for a business that wants to be taken seriously'},
+  ],
   'E-Commerce Packages': [
     {name:'Starter Store',price:3500,delivery:'3-5 days',includes:['Online store setup','Up to 10 products','Shopping cart','WhatsApp ordering','Mobile optimisation'],outcome:'Simple online shop to start selling products'},
     {name:'Business Store',price:4800,delivery:'5-7 days',includes:['Up to 30 products','Categories system','Payment gateway','Checkout system','Order notifications'],outcome:'Fully functional online store for small businesses'},
@@ -2155,7 +2163,7 @@ const SERVICES = {
 /* December promo: 25% off every package until the end of 31 January 2027 (then it disappears by itself) */
 const PROMO = { name: 'December promo', off: 0.25, ends: new Date(2027, 0, 31, 23, 59, 59), endsText: '31 January 2027' };
 const promoOn = () => new Date() <= PROMO.ends;
-const promoPrice = p => Math.round(p * (1 - PROMO.off));
+const promoPrice = p => Math.round(p * (1 - PROMO.off) / 5) * 5;   // nearest R5
 
 const ALL_PACKAGES = Object.entries(SERVICES).flatMap(function(e){return e[1].map(function(p){return Object.assign({},p,{category:e[0]});});});
 
