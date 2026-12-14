@@ -428,6 +428,8 @@ function showOutcome() {
   $('#o-save').disabled = true;
   $('#o-auto').textContent = '';
   $('#o-name').textContent = call.lead.business_name;
+  $('#o-redial').classList.toggle('hidden', !!call.noCall || !call.number);
+  $('#o-redial-num').textContent = call.number || '';
   const d = call.duration;
   $('#o-dur').textContent = d == null ? 'Call time unknown' : d > 0 ? 'Answered · ' + fmtDur(d) : 'Not answered';
   show('outcome');
@@ -456,6 +458,17 @@ function pickOutcome(o) {
     $('#o-cb').value = new Date(t - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   }
   $('#o-save').disabled = false;
+}
+
+/* Call the same lead again: nothing is saved for the attempt that just ended. */
+function redial() {
+  if (!call || call.noCall) return;
+  cancelAuto();
+  const i = queue.indexOf(call.lead);
+  if (i >= 0) qi = i; else queue.splice(qi, 0, call.lead);
+  outcome = null;
+  show('dial');
+  dial();
 }
 
 function nextWorkingDay10am() {
@@ -612,6 +625,7 @@ $$('.o').forEach(b => b.onclick = () => { cancelAuto(); pickOutcome(b.dataset.o)
 $('#o-note').addEventListener('focus', cancelAuto);
 $('#o-cb').addEventListener('focus', cancelAuto);
 $('#o-save').onclick = saveOutcome;
+$('#o-redial').onclick = redial;
 $('#done-home').onclick = () => goHome(true);
 
 /* Android back button */

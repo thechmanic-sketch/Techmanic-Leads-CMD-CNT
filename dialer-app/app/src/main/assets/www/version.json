@@ -1,5 +1,5 @@
 {
-  "web": 12,
+  "web": 13,
   "minNative": 1,
   "files": [
     "index.html",
@@ -12,5 +12,5 @@
     "callscript.js",
     "live.js"
   ],
-  "notes": "Cell phone / landline filter on the call list; Save only and Save & WhatsApp buttons after a call"
+  "notes": "Redial button after a call; Save only / Save & WhatsApp buttons; cell phone / landline filter"
 }
