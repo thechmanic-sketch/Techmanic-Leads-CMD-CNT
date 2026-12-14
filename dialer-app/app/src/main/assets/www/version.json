@@ -1,5 +1,5 @@
 {
-  "web": 15,
+  "web": 16,
   "minNative": 1,
   "files": [
     "index.html",
@@ -11,7 +11,8 @@
     "pitch.js",
     "callscript.js",
     "live.js",
-    "recordings.js"
+    "recordings.js",
+    "demos.js"
   ],
-  "notes": "Call recordings: link the Samsung recording to each answered call, play it from the lead, optional upload to the website"
+  "notes": "Site demos: due date & time, who it is for, best time to call, Coming up list, reminders 1 hour before"
 }

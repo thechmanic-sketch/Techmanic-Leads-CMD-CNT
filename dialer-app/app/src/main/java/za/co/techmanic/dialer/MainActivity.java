@@ -546,7 +546,44 @@ public class MainActivity extends Activity {
     }
 
     /** Methods the page can call as window.Android.xxx() */
+    private static final int REQ_NOTIF = 9;
+
     private class Bridge {
+
+        /* ----- reminders (ReminderReceiver) ----- */
+
+        @JavascriptInterface
+        public boolean notifPermission() {
+            return Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS);
+        }
+
+        @JavascriptInterface
+        public void requestNotifPermission() {
+            if (Build.VERSION.SDK_INT >= 33)
+                runOnUiThread(() -> MainActivity.this.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF));
+        }
+
+        /** [{id, at (ms), title, text}] replaces every reminder set before. Returns how many were set. */
+        @JavascriptInterface
+        public int setReminders(String json) {
+            return ReminderReceiver.schedule(MainActivity.this, json);
+        }
+
+        @JavascriptInterface
+        public boolean exactAlarms() {
+            if (Build.VERSION.SDK_INT < 31) return true;
+            return ((android.app.AlarmManager) getSystemService(ALARM_SERVICE)).canScheduleExactAlarms();
+        }
+
+        /** Android 12+: the "Alarms & reminders" switch, so reminders ring on the minute. */
+        @JavascriptInterface
+        public void openAlarmSettings() {
+            if (Build.VERSION.SDK_INT < 31) return;
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName()))); }
+                catch (Exception e) { /* not on this phone */ }
+            });
+        }
 
         /* ----- call recordings ----- */
 

@@ -292,3 +292,13 @@ alter table public.leads
     (public.tm_phone_type(coalesce(public.tm_phone_key(phone), public.tm_phone_key(whatsapp)))) stored;
 create index if not exists leads_phone_type_idx on public.leads (phone_type);
 grant execute on function public.tm_phone_type(text) to authenticated;
+
+-- ===================================================================================
+-- Follow-ups & site demos (CRM calendar, phone app reminders 1 hour before).
+-- follow_up_date already exists (date + time). Safe to run more than once.
+-- ===================================================================================
+alter table public.leads
+  add column if not exists demo_at        timestamptz,  -- when the mock-up / site demo is due
+  add column if not exists demo_for       text,         -- who we are demoing for (name / role)
+  add column if not exists best_call_time text;         -- e.g. "Weekdays after 14:00"
+create index if not exists leads_demo_idx on public.leads (demo_at) where demo_at is not null;

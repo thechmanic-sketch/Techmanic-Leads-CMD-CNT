@@ -311,6 +311,23 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
 .svc-promo{border:1px dashed var(--accent);border-radius:8px;padding:6px 8px;margin:2px 0 6px;font-size:12.5px;background:rgba(57,217,138,.06)}
 .svc-promo b{font-family:'JetBrains Mono';font-size:16px;color:var(--accent)}
 .svc-promo b.dep{font-size:13px}
+.fd-box{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px;margin:14px 0 4px;border-radius:var(--r2);background:rgba(177,151,252,.08);border:1px solid rgba(177,151,252,.4);border-left:4px solid #b197fc}
+.fd-box .ld-key{font-size:11px}.fd-box .ld-val{font-size:13.5px}.fd-late{color:var(--hot);font-weight:700}
+.form-sec{grid-column:1/-1;font-family:'Outfit';font-size:13px;font-weight:600;color:#b197fc;margin-top:6px;padding-top:10px;border-top:1px solid var(--border)}
+.cal-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.cal-dow{background:var(--panel);padding:8px;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;text-align:center}
+.cal-day{background:var(--panel);min-height:96px;padding:6px;display:flex;flex-direction:column;gap:3px}
+.cal-day.other{background:var(--bg);opacity:.55}.cal-day.today{box-shadow:inset 0 0 0 2px var(--accent)}
+.cal-num{font-size:12px;font-weight:700;color:var(--muted)}.cal-day.today .cal-num{color:var(--accent)}
+.cal-ev{font-size:11.5px;line-height:1.25;padding:3px 5px;border-radius:5px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:3px solid}
+.cal-ev.demo{background:rgba(177,151,252,.16);border-color:#b197fc}.cal-ev.fu{background:rgba(57,217,138,.12);border-color:var(--accent)}
+.cal-ev.late{background:rgba(255,94,108,.15);border-color:var(--hot)}.cal-ev:hover{filter:brightness(1.3)}
+.cal-key{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:10px 0 18px}.cal-key span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+.agenda-row{display:flex;gap:12px;align-items:center;padding:11px 18px;border-bottom:1px solid var(--border);cursor:pointer}.agenda-row:hover{background:var(--hover)}.agenda-row:last-child{border-bottom:none}
+.agenda-when{font-family:'JetBrains Mono';font-size:12px;min-width:130px;color:var(--muted)}.agenda-tag{font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px}
+.agenda-tag.demo{background:rgba(177,151,252,.2);color:#d0bfff}.agenda-tag.fu{background:rgba(57,217,138,.15);color:var(--accent)}
+@media(max-width:800px){.cal-day{min-height:64px}.cal-ev{font-size:10px}.fd-box{grid-template-columns:1fr}}
 .rec-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:6px;border-radius:var(--r2);background:rgba(77,171,247,.1);border:1px solid rgba(77,171,247,.45);border-left:4px solid #4dabf7}
 .rec-item .rec-text{font-size:13px}
 .rec-item .rec-local{font-size:12px;color:var(--muted);white-space:nowrap}
@@ -575,6 +592,7 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
     Leads
   </button>
+  <button class="nav-btn" data-view="calendar">📅 Calendar</button>
   <button class="nav-btn" data-view="calls">📞 Calls</button>
   <button class="nav-btn admin-only" data-view="team">📊 Team Stats</button>
   <button class="nav-btn" data-view="services">💼 Services</button>
@@ -607,6 +625,29 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
         <span id="fu-count" style="font-size:12px;color:var(--muted)"></span>
       </div>
       <div class="fu-list" id="fu-list"></div>
+    </div>
+  </div>
+
+  <!-- CALENDAR -->
+  <div id="view-calendar" class="view hidden">
+    <div class="view-header">
+      <div>
+        <div class="view-title">Calendar</div>
+        <div class="view-sub">Site demos and follow-up calls</div>
+      </div>
+      <div class="cal-bar">
+        <button class="btn btn-ghost btn-sm" id="cal-prev">‹</button>
+        <strong id="cal-title" style="min-width:140px;text-align:center"></strong>
+        <button class="btn btn-ghost btn-sm" id="cal-next">›</button>
+        <button class="btn btn-ghost btn-sm" id="cal-today">Today</button>
+        <select class="filter-select" id="cal-show"><option value="all">Demos + follow-ups</option><option value="demo">Demos only</option><option value="fu">Follow-ups only</option></select>
+      </div>
+    </div>
+    <div class="cal-grid" id="cal-grid"></div>
+    <div class="cal-key"><span style="--c:#b197fc">Site demo</span><span style="--c:var(--accent)">Follow-up call</span><span style="--c:var(--hot)">Overdue</span></div>
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Coming up (next 14 days, overdue from the last week in red)</div><span id="agenda-count" style="font-size:12px;color:var(--muted)"></span></div>
+      <div id="agenda"></div>
     </div>
   </div>
 
@@ -820,7 +861,11 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
         </div>
         <div class="field span2"><label>Sample website URL</label><input id="e-sample" placeholder="https://your-demo-site.com"/></div>
         <div class="field"><label>Assigned to</label><select id="e-assigned"><option value="">Unassigned</option></select></div>
-        <div class="field"><label>Follow-up date</label><input type="date" id="e-followup"/></div>
+        <div class="form-sec">📅 Follow-up &amp; site demo</div>
+        <div class="field"><label>Follow-up call (date &amp; time)</label><input type="datetime-local" id="e-followup"/></div>
+        <div class="field"><label>Best time to call them</label><input id="e-calltime" placeholder="e.g. Weekdays after 14:00"/></div>
+        <div class="field"><label>Site demo due (date &amp; time)</label><input type="datetime-local" id="e-demo"/></div>
+        <div class="field"><label>Demoing for (who)</label><input id="e-demofor" placeholder="e.g. Thabo, the owner"/></div>
         <div class="field span2"><label>Notes</label><textarea id="e-notes" placeholder="Any notes about this business…"></textarea></div>
       </div>
     </div>
@@ -1297,6 +1342,10 @@ const $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtDate=d=>d?new Date(d).toLocaleDateString('en-ZA',{day:'numeric',month:'short',year:'numeric'}):'—';
 const daysFrom=d=>d?Math.ceil((new Date(d)-Date.now())/86400000):null;
+/* <input type=datetime-local> works in local time: "2026-12-20T14:30" */
+const toLocalInput=d=>{if(!d)return '';const t=new Date(d);if(isNaN(t))return '';const p=n=>String(n).padStart(2,'0');return t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())+'T'+p(t.getHours())+':'+p(t.getMinutes());};
+const fromLocalInput=v=>{if(!v)return null;const t=new Date(v.length===10?v+'T10:00':v);return isNaN(t)?null:t.toISOString();};
+const fmtWhen=d=>d?new Date(d).toLocaleString('en-ZA',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 const daysAgo=d=>d?Math.floor((Date.now()-new Date(d))/86400000):null;
 function toast(msg,type='ok'){const t=$('#toast');t.textContent=msg;t.className='t-'+type;t.style.opacity='1';t.style.display='block';clearTimeout(toast._t);toast._t=setTimeout(()=>{t.style.opacity='0';setTimeout(()=>t.style.display='none',300);},2600);}
 function showModal(id){$('#'+id).classList.remove('hidden');}
@@ -1910,6 +1959,12 @@ async function openDetail(id){
   if(l.website)bodyHtml+='<div class="ld-field" style="grid-column:1/-1"><div class="ld-key">Website</div><div class="ld-val"><a href="'+esc(l.website)+'" target="_blank" rel="noopener" style="color:var(--accent)">'+esc(l.website)+'</a></div></div>';
   if(l.sample_url)bodyHtml+='<div class="ld-field" style="grid-column:1/-1"><div class="ld-key">Sample site</div><div class="ld-val"><a href="'+esc(l.sample_url)+'" target="_blank" rel="noopener" class="sample-link">↗ View demo site</a></div></div>';
   bodyHtml+='</div>';
+  {const late=d=>d&&new Date(d)<Date.now();
+   bodyHtml+='<div class="fd-box">'+
+    '<div class="ld-field"><div class="ld-key">📞 Follow-up call</div><div class="ld-val'+(late(l.follow_up_date)?' fd-late':'')+'">'+(l.follow_up_date?esc(fmtWhen(l.follow_up_date)):'Not set')+'</div></div>'+
+    '<div class="ld-field"><div class="ld-key">🕑 Best time to call</div><div class="ld-val">'+esc(l.best_call_time||'—')+'</div></div>'+
+    '<div class="ld-field"><div class="ld-key">🖥 Site demo due</div><div class="ld-val'+(late(l.demo_at)?' fd-late':'')+'">'+(l.demo_at?esc(fmtWhen(l.demo_at)):'Not set')+'</div></div>'+
+    '<div class="ld-field"><div class="ld-key">👤 Demoing for</div><div class="ld-val">'+esc(l.demo_for||'—')+'</div></div></div>';}
   bodyHtml+=pitchHtml(l);
   bodyHtml+=siteReviewHtml(l);
   bodyHtml+='<div class="section-title">Notes</div><textarea id="detail-notes" style="width:100%;min-height:80px;background:var(--card);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:var(--r2);font-size:13.5px;outline:none;resize:vertical">'+esc(l.notes||'')+'</textarea><button class="btn btn-ghost btn-sm" id="save-notes-btn" style="margin-top:8px">Save notes</button>';
@@ -1944,7 +1999,8 @@ function openEdit(id){
   $('#e-source').value=l.source||'Manual';$('#e-status').value=l.status||'New';$('#e-notes').value=l.notes||'';
   if($('#e-sample'))$('#e-sample').value=l.sample_url||'';
   if($('#e-assigned'))$('#e-assigned').value=l.assigned_to||'';
-  if($('#e-followup')&&l.follow_up_date)$('#e-followup').value=l.follow_up_date.slice(0,10);
+  $('#e-followup').value=toLocalInput(l.follow_up_date);$('#e-demo').value=toLocalInput(l.demo_at);
+  $('#e-calltime').value=l.best_call_time||'';$('#e-demofor').value=l.demo_for||'';
   showModal('m-edit');
 }
 $('#save-lead-btn').onclick=async()=>{
@@ -1957,7 +2013,7 @@ $('#save-lead-btn').onclick=async()=>{
    /* one lead per phone number: the database refuses a second lead with the same main number */
    if(dp&&dp.field==='phone'&&normPhoneZA(phone)){toast('That phone number is already in the CRM as '+where,'err');return;}
    if(dup&&!confirm('This number is already in the CRM as '+where+'. Save anyway?'))return;}
-  const row={business_name:name,industry:$('#e-industry').value.trim()||null,location:$('#e-location').value.trim()||null,phone:phone||null,whatsapp:$('#e-whatsapp').value.trim()||null,website:$('#e-website').value.trim()||null,website_status:$('#e-ws').value,lead_score:$('#e-score').value,source:$('#e-source').value,status:$('#e-status').value,notes:$('#e-notes').value.trim()||null,sample_url:$('#e-sample')?.value.trim()||null,assigned_to:$('#e-assigned')?.value||null,follow_up_date:$('#e-followup')?.value?new Date($('#e-followup').value).toISOString():null};
+  const row={business_name:name,industry:$('#e-industry').value.trim()||null,location:$('#e-location').value.trim()||null,phone:phone||null,whatsapp:$('#e-whatsapp').value.trim()||null,website:$('#e-website').value.trim()||null,website_status:$('#e-ws').value,lead_score:$('#e-score').value,source:$('#e-source').value,status:$('#e-status').value,notes:$('#e-notes').value.trim()||null,sample_url:$('#e-sample')?.value.trim()||null,assigned_to:$('#e-assigned')?.value||null,follow_up_date:fromLocalInput($('#e-followup').value),demo_at:fromLocalInput($('#e-demo').value),demo_for:$('#e-demofor').value.trim()||null,best_call_time:$('#e-calltime').value.trim()||null};
   if(editId){const ok=await dbUpdateLead(editId,row);if(ok){logActivity(editId,'Lead updated');toast('Lead updated');hideModal('m-edit');loadLeads({stats:true});}}
   else{const r=await dbInsertLead(row);if(r){toast('Lead added');hideModal('m-edit');}}
 };
@@ -2069,6 +2125,40 @@ $('#export-csv-btn').onclick=async()=>{
 /* PIPELINE SEARCH */
 let BOARD_T=null;$('#pipeline-search').addEventListener('input',()=>{clearTimeout(BOARD_T);BOARD_T=setTimeout(()=>renderBoard(),350);});
 
+/* CALENDAR: site demos (purple) and follow-up calls (green), overdue in red */
+let CAL_MONTH=(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1);})(),CAL_SEQ=0;
+async function renderCalendar(){
+  const seq=++CAL_SEQ,m0=CAL_MONTH,first=new Date(m0);first.setDate(1-((m0.getDay()+6)%7));
+  const last=new Date(first);last.setDate(first.getDate()+42);
+  const now=new Date(),soon=new Date(Date.now()+14*86400000);
+  const from=new Date(Math.min(first,now)).toISOString(),to=new Date(Math.max(last,soon)).toISOString();
+  $('#cal-title').textContent=m0.toLocaleDateString('en-ZA',{month:'long',year:'numeric'});
+  const cols='id,business_name,location,status,assigned_to,follow_up_date,demo_at,demo_for,best_call_time';
+  const r=await sb.rest('leads?select='+cols+'&status=not.in.(Won,Lost)&or=(and(follow_up_date.gte.'+from+',follow_up_date.lt.'+to+'),and(demo_at.gte.'+from+',demo_at.lt.'+to+'))&limit=2000');
+  if(seq!==CAL_SEQ)return;
+  if(r.error){$('#cal-grid').innerHTML='<div class="empty-state" style="grid-column:1/-1;background:var(--panel)">Could not load the calendar: '+esc(r.error.message||'')+'</div>';return;}
+  const show=$('#cal-show').value,ev=[];
+  (r.data||[]).forEach(l=>{cacheLeads([l]);
+    if(l.demo_at&&show!=='fu')ev.push({kind:'demo',at:new Date(l.demo_at),l});
+    if(l.follow_up_date&&show!=='demo')ev.push({kind:'fu',at:new Date(l.follow_up_date),l});});
+  ev.sort((a,b)=>a.at-b.at);
+  const key=d=>d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate(),by={};ev.forEach(e=>(by[key(e.at)]=by[key(e.at)]||[]).push(e));
+  const tm=d=>d.toLocaleTimeString('en-ZA',{hour:'2-digit',minute:'2-digit'});
+  const chip=e=>'<div class="cal-ev '+e.kind+(e.at<now?' late':'')+'" data-id="'+e.l.id+'" title="'+esc((e.kind==='demo'?'Site demo':'Follow-up call')+' · '+e.l.business_name+(e.l.demo_for&&e.kind==='demo'?' · for '+e.l.demo_for:'')+(e.l.best_call_time?' · best time: '+e.l.best_call_time:''))+'">'+tm(e.at)+' '+(e.kind==='demo'?'🖥 ':'📞 ')+esc(e.l.business_name)+'</div>';
+  let h=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<div class="cal-dow">'+d+'</div>').join('');
+  for(let i=0;i<42;i++){const d=new Date(first);d.setDate(first.getDate()+i);const L=by[key(d)]||[];
+    h+='<div class="cal-day'+(d.getMonth()!==m0.getMonth()?' other':'')+(key(d)===key(now)?' today':'')+'"><div class="cal-num">'+d.getDate()+'</div>'+L.slice(0,4).map(chip).join('')+(L.length>4?'<div class="cal-num" style="font-weight:400">+'+(L.length-4)+' more</div>':'')+'</div>';}
+  $('#cal-grid').innerHTML=h;
+  const up=ev.filter(e=>e.at<=soon&&e.at>=now-7*86400000);
+  $('#agenda-count').textContent=up.length?up.length+' item'+(up.length>1?'s':''):'';
+  $('#agenda').innerHTML=up.length?up.map(e=>'<div class="agenda-row" data-id="'+e.l.id+'"><div class="agenda-when'+(e.at<now?' fd-late':'')+'">'+esc(fmtWhen(e.at))+'</div><span class="agenda-tag '+e.kind+'">'+(e.kind==='demo'?'Site demo':'Follow-up')+'</span><div style="flex:1;min-width:0"><div class="fu-name">'+esc(e.l.business_name)+'</div><div class="fu-meta">'+esc([e.kind==='demo'&&e.l.demo_for?'for '+e.l.demo_for:'',e.l.best_call_time?'best time: '+e.l.best_call_time:'',e.l.location,e.l.assigned_to].filter(Boolean).join(' · '))+'</div></div></div>').join(''):'<div class="empty-state">Nothing in the next 14 days.</div>';
+  $$('#view-calendar [data-id]').forEach(x=>x.onclick=()=>openDetail(x.dataset.id));
+}
+$('#cal-prev').onclick=()=>{CAL_MONTH=new Date(CAL_MONTH.getFullYear(),CAL_MONTH.getMonth()-1,1);renderCalendar();};
+$('#cal-next').onclick=()=>{CAL_MONTH=new Date(CAL_MONTH.getFullYear(),CAL_MONTH.getMonth()+1,1);renderCalendar();};
+$('#cal-today').onclick=()=>{const d=new Date();CAL_MONTH=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar();};
+$('#cal-show').onchange=()=>renderCalendar();
+
 /* NAV */
 $$('.nav-btn[data-view]').forEach(btn=>{
   btn.onclick=()=>{
@@ -2077,11 +2167,12 @@ $$('.nav-btn[data-view]').forEach(btn=>{
     /* close any open modals */
     $$('.backdrop').forEach(m=>m.classList.add('hidden'));
     /* hide all views */
-    ['dashboard','leads','calls','pipeline','team','services','invoices','quotes'].forEach(n=>{const el=$('#view-'+n);if(el)el.classList.add('hidden');});
+    ['dashboard','calendar','leads','calls','pipeline','team','services','invoices','quotes'].forEach(n=>{const el=$('#view-'+n);if(el)el.classList.add('hidden');});
     const target=$('#view-'+v);if(target)target.classList.remove('hidden');
     if(v==='pipeline')renderBoard();
     if(v==='team')renderTeamDashboard();
     if(v==='calls')renderCalls();
+    if(v==='calendar')renderCalendar();
     if(v==='services')renderServices();
     if(v==='invoices')renderInvoices();
     if(v==='quotes')renderQuotes();
