@@ -168,6 +168,7 @@ function queueQuery() {
   if (qType === 'due') c.push('follow_up_date.lte.' + qv(endToday.toISOString()));
   if (qType === 'noanswer') c.push('status.eq.Contacted', 'last_reply.is.null', 'or(last_contacted.is.null,last_contacted.lt.' + qv(new Date(Date.now() - 4 * 3600000).toISOString()) + ')');
   if (qType === 'interested') c.push('status.in.(Interested,"Proposal Sent",Replied)');
+  if (qPhone) c.push('phone_type.eq.' + qPhone);
   const terms = $('#q-filter').value.toLowerCase().split(',').map(s => s.trim().replace(/[*%_,()"\\]/g, ' ').trim()).filter(Boolean);
   if (terms.length) c.push('or(' + terms.map(t => 'search_text.ilike.' + qv('*' + t + '*')).join(',') + ')');
   const order = ($('#q-hot').checked ? 'score_rank.asc,' : '') + (qType === 'due' ? 'follow_up_date.asc' : 'last_contacted.asc.nullsfirst,created_at.asc') + ',id.asc';
@@ -247,6 +248,15 @@ async function loadStats() {
   });
 }
 
+/* cell phone (personal), landline (office) or other: the database works it out (phone_type),
+   worked out here too for leads that came in before it did */
+let qPhone = LS.get('dl_ptype', '');
+function phoneType(l) {
+  if (l.phone_type !== undefined) return l.phone_type;
+  const n = normPhone(l.phone || l.whatsapp);
+  if (!n) return null;
+  return /^0(6\d|7[1-9]|8[1-4])\d{7}$/.test(n) ? 'mobile' : /^0[1-5]\d{8}$/.test(n) ? 'landline' : 'other';
+}
 function buildQueue() {
   const terms = $('#q-filter').value.toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
   const open = l => !['Won', 'Lost'].includes(l.status) && !isDnc(l) && normPhone(l.phone || l.whatsapp);
@@ -256,6 +266,7 @@ function buildQueue() {
   if (qType === 'due') list = list.filter(l => l.follow_up_date && new Date(l.follow_up_date) <= endToday);
   if (qType === 'noanswer') list = list.filter(l => l.status === 'Contacted' && (!l.last_reply) && (!l.last_contacted || Date.now() - new Date(l.last_contacted) > 4 * 3600000));
   if (qType === 'interested') list = list.filter(l => ['Interested', 'Proposal Sent', 'Replied'].includes(l.status));
+  if (qPhone) list = list.filter(l => phoneType(l) === qPhone);
   if (terms.length) list = list.filter(l => {
     const hay = [l.business_name, l.industry, l.location, l.notes].join(' ').toLowerCase();
     return terms.some(t => hay.includes(t));
@@ -563,6 +574,14 @@ $$('#q-type .chip').forEach(c => c.onclick = () => {
   $$('#q-type .chip').forEach(x => x.classList.toggle('on', x === c));
   renderHome();
   reloadQueueSoon();
+});
+$$('#q-ptype .chip').forEach(c => {
+  c.classList.toggle('on', c.dataset.p === qPhone);
+  c.onclick = () => {
+    qPhone = c.dataset.p; LS.set('dl_ptype', qPhone);
+    $$('#q-ptype .chip').forEach(x => x.classList.toggle('on', x === c));
+    renderHome(); reloadQueueSoon();
+  };
 });
 $('#q-filter').addEventListener('input', () => { renderHome(); reloadQueueSoon(); });
 $('#q-hot').onchange = () => { renderHome(); reloadQueueSoon(); };

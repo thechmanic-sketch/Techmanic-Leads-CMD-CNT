@@ -277,3 +277,18 @@ grant execute on function public.tm_lead_stats(), public.tm_lead_facets(), publi
 -- select phone_key, count(*) from public.leads where phone_key is not null group by 1 having count(*) > 1;
 -- One lead per phone number, enforced by the database (the extension relies on this):
 create unique index if not exists leads_phone_key_unique on public.leads (phone_key);
+
+-- Phone type: cell phone (personal), landline (office) or other (080 / 086 / 087 numbers)
+-- (CRM 3.1, phone app web 10). Safe to run more than once.
+-- ===================================================================================
+create or replace function public.tm_phone_type(k text) returns text language sql immutable parallel safe as $$
+  select case when k is null then null
+              when k ~ '^0(6[0-9]|7[1-9]|8[1-4])[0-9]{7}$' then 'mobile'
+              when k ~ '^0[1-5][0-9]{8}$' then 'landline'
+              else 'other' end
+$$;
+alter table public.leads
+  add column if not exists phone_type text generated always as
+    (public.tm_phone_type(coalesce(public.tm_phone_key(phone), public.tm_phone_key(whatsapp)))) stored;
+create index if not exists leads_phone_type_idx on public.leads (phone_type);
+grant execute on function public.tm_phone_type(text) to authenticated;

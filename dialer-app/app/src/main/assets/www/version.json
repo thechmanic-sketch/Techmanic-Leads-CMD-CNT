@@ -1,5 +1,5 @@
 {
-  "web": 9,
+  "web": 10,
   "minNative": 1,
   "files": [
     "index.html",
@@ -12,5 +12,5 @@
     "callscript.js",
     "live.js"
   ],
-  "notes": "Built for up to 1,000,000 leads: call lists come from the database in batches"
+  "notes": "Filter the call list by cell phones (personal) or landlines"
 }

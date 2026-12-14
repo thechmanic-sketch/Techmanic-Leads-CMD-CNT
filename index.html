@@ -619,6 +619,9 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
       <select class="filter-select" id="f-src" title="Where the lead came from">
         <option value="">All sources</option><option>Facebook</option><option>Google Maps</option><option>Instagram</option><option>Manual</option>
       </select>
+      <select class="filter-select" id="f-ptype" title="Type of phone number">
+        <option value="">All numbers</option><option value="mobile">📱 Cell phones (personal)</option><option value="landline">☎️ Landlines (office)</option><option value="other">Other (080 / 086 / 087)</option><option value="__none">No number</option>
+      </select>
       <select class="filter-select" id="f-score">
         <option value="">All scores</option><option>Hot</option><option>Warm</option><option>Cold</option>
       </select>
@@ -1428,6 +1431,8 @@ function leadFilterQuery(){
   else if(sv==='__found')f.push('site_search=like.found*');
   else if(sv==='__nosite')f.push('site_search=eq.none');
   else if(sv)f.push('site_verdict=eq.'+encodeURIComponent(sv));
+  const pt=v('#f-ptype');
+  if(pt==='__none')f.push('phone_type=is.null');else if(pt)f.push('phone_type=eq.'+encodeURIComponent(pt));
   return f.join('&');
 }
 async function loadStats(){
@@ -2024,7 +2029,7 @@ $$('.nav-btn[data-view]').forEach(btn=>{
 });
 
 let SEARCH_T=null;
-['#search','#f-industry','#f-city','#f-status','#f-ws','#f-score','#f-site','#f-src'].forEach(s=>{
+['#search','#f-industry','#f-city','#f-status','#f-ws','#f-score','#f-site','#f-src','#f-ptype'].forEach(s=>{
   const el=$(s);if(!el)return;
   if(s==='#search')el.addEventListener('input',()=>{clearTimeout(SEARCH_T);SEARCH_T=setTimeout(()=>loadLeads({reset:true,stats:false}),350);});
   else el.addEventListener('change',()=>loadLeads({reset:true,stats:false}));
