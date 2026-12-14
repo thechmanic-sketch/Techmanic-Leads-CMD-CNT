@@ -168,7 +168,7 @@ function queueQuery() {
   if (qType === 'due') c.push('follow_up_date.lte.' + qv(endToday.toISOString()));
   if (qType === 'noanswer') c.push('status.eq.Contacted', 'last_reply.is.null', 'or(last_contacted.is.null,last_contacted.lt.' + qv(new Date(Date.now() - 4 * 3600000).toISOString()) + ')');
   if (qType === 'interested') c.push('status.in.(Interested,"Proposal Sent",Replied)');
-  if (qPhone) c.push('phone_type.eq.' + qPhone);
+  if (qPhone) { const re = qv(PT_RE[qPhone]); c.push('or(phone_key.match.' + re + ',and(phone_key.is.null,wa_key.match.' + re + '))'); }
   const terms = $('#q-filter').value.toLowerCase().split(',').map(s => s.trim().replace(/[*%_,()"\\]/g, ' ').trim()).filter(Boolean);
   if (terms.length) c.push('or(' + terms.map(t => 'search_text.ilike.' + qv('*' + t + '*')).join(',') + ')');
   const order = ($('#q-hot').checked ? 'score_rank.asc,' : '') + (qType === 'due' ? 'follow_up_date.asc' : 'last_contacted.asc.nullsfirst,created_at.asc') + ',id.asc';
@@ -248,14 +248,14 @@ async function loadStats() {
   });
 }
 
-/* cell phone (personal), landline (office) or other: the database works it out (phone_type),
-   worked out here too for leads that came in before it did */
+/* cell phone (personal), landline (office) or other, from the number the app calls */
+const PT_RE = { mobile: '^0(6[0-9]|7[1-9]|8[1-4])[0-9]{7}$', landline: '^0[1-5][0-9]{8}$' };
 let qPhone = LS.get('dl_ptype', '');
+if (!PT_RE[qPhone]) qPhone = '';
 function phoneType(l) {
-  if (l.phone_type !== undefined) return l.phone_type;
   const n = normPhone(l.phone || l.whatsapp);
   if (!n) return null;
-  return /^0(6\d|7[1-9]|8[1-4])\d{7}$/.test(n) ? 'mobile' : /^0[1-5]\d{8}$/.test(n) ? 'landline' : 'other';
+  return new RegExp(PT_RE.mobile).test(n) ? 'mobile' : new RegExp(PT_RE.landline).test(n) ? 'landline' : 'other';
 }
 function buildQueue() {
   const terms = $('#q-filter').value.toLowerCase().split(',').map(s => s.trim()).filter(Boolean);

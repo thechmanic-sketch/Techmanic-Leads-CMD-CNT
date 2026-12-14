@@ -1,5 +1,5 @@
 {
-  "web": 10,
+  "web": 11,
   "minNative": 1,
   "files": [
     "index.html",
@@ -12,5 +12,5 @@
     "callscript.js",
     "live.js"
   ],
-  "notes": "Filter the call list by cell phones (personal) or landlines"
+  "notes": "Cell phone / landline filter on the call list (fixed: lists were empty)"
 }

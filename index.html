@@ -1417,6 +1417,14 @@ function searchTerm(raw){
   if(/^\+?\d{3,}$/.test(digits))q=normPhoneZA(digits)||digits.replace(/\D/g,'');
   return q.replace(/[*%_,()\\"]/g,' ').replace(/\s+/g,' ').trim();
 }
+/* cell phone (personal) / landline (office) / other, from the lead's number (or its WhatsApp number if it has none) */
+const PT_RE={mobile:'"^0(6[0-9]|7[1-9]|8[1-4])[0-9]{7}$"',landline:'"^0[1-5][0-9]{8}$"'};
+function phoneTypeCond(pt){
+  if(pt==='__none')return 'phone_key.is.null,wa_key.is.null';
+  if(pt==='other')return 'or(phone_key.not.is.null,wa_key.not.is.null),or(phone_key.is.null,and(phone_key.not.match.'+PT_RE.mobile+',phone_key.not.match.'+PT_RE.landline+')),or(phone_key.not.is.null,and(wa_key.not.match.'+PT_RE.mobile+',wa_key.not.match.'+PT_RE.landline+'))';
+  const re=PT_RE[pt];
+  return 'or(phone_key.match.'+re+',and(phone_key.is.null,wa_key.match.'+re+'))';
+}
 /* the Leads page filters as a database query */
 function leadFilterQuery(){
   const f=[],v=s=>($(s)?.value||'');
@@ -1432,7 +1440,7 @@ function leadFilterQuery(){
   else if(sv==='__nosite')f.push('site_search=eq.none');
   else if(sv)f.push('site_verdict=eq.'+encodeURIComponent(sv));
   const pt=v('#f-ptype');
-  if(pt==='__none')f.push('phone_type=is.null');else if(pt)f.push('phone_type=eq.'+encodeURIComponent(pt));
+  if(pt)f.push('and=('+encodeURIComponent(phoneTypeCond(pt))+')');
   return f.join('&');
 }
 async function loadStats(){
