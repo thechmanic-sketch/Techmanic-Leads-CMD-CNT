@@ -311,6 +311,10 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
 .svc-promo{border:1px dashed var(--accent);border-radius:8px;padding:6px 8px;margin:2px 0 6px;font-size:12.5px;background:rgba(57,217,138,.06)}
 .svc-promo b{font-family:'JetBrains Mono';font-size:16px;color:var(--accent)}
 .svc-promo b.dep{font-size:13px}
+.svc-price .per{font-size:12px;color:var(--muted);margin-left:2px}
+.svc-hosting{font-size:12px;line-height:1.5;border:1px solid var(--border);border-radius:8px;padding:6px 8px;margin:2px 0 6px;background:var(--hover)}
+.svc-hosting .muted{color:var(--muted)}
+.svc-hosting b.special{color:var(--accent)}
 .svc-deposit{font-size:12.5px;color:var(--text);margin:0 0 4px}
 .svc-deposit b{font-family:'JetBrains Mono'}
 .money-summary{background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:10px 14px;font-size:13px}
@@ -2140,11 +2144,11 @@ const sf=$('.sidebar-footer');if(sf)sf.prepend(syncDot);
 ================================================================ */
 const SERVICES = {
   'Website Packages': [
-    {name:'Starter Website',price:1800,delivery:'24 hours',includes:['1-3 page website','Mobile responsive design','WhatsApp chat integration','Contact form','Basic SEO setup','Social media links'],outcome:'Simple online presence to help customers find and contact the business'},
-    {name:'Business Website',price:2500,delivery:'48 hours',includes:['Up to 5 pages','WhatsApp integration','Google Maps','Contact forms','Basic SEO optimisation'],outcome:'Professional website that generates customer enquiries'},
-    {name:'Growth Website',price:3200,delivery:'48-72 hours',includes:['Up to 8 pages','Custom layout design','Testimonials section','Service breakdown pages','Lead capture forms','SEO-friendly structure'],outcome:'Website designed to increase customer leads and conversions'},
-    {name:'Professional Website',price:4000,delivery:'5 days',includes:['Premium custom design','Portfolio/gallery sections','Booking or enquiry system','Advanced UI structure','Speed optimisation','Analytics setup'],outcome:'High-trust website for established businesses'},
-    {name:'Premium Website',price:4800,delivery:'7 days',includes:['Up to 12 pages','Full custom design system','Advanced forms and integrations','Full branding alignment','SEO foundation setup','Priority support 30 days'],outcome:'Complete digital presence for serious businesses'},
+    {name:'Starter Website',hosting:109,price:1800,delivery:'24 hours',includes:['1-3 page website','Mobile responsive design','WhatsApp chat integration','Contact form','Basic SEO setup','Social media links'],outcome:'Simple online presence to help customers find and contact the business'},
+    {name:'Business Website',hosting:139,price:2500,delivery:'48 hours',includes:['Up to 5 pages','WhatsApp integration','Google Maps','Contact forms','Basic SEO optimisation'],outcome:'Professional website that generates customer enquiries'},
+    {name:'Growth Website',hosting:169,price:3200,delivery:'48-72 hours',includes:['Up to 8 pages','Custom layout design','Testimonials section','Service breakdown pages','Lead capture forms','SEO-friendly structure'],outcome:'Website designed to increase customer leads and conversions'},
+    {name:'Professional Website',hosting:199,price:4000,delivery:'5 days',includes:['Premium custom design','Portfolio/gallery sections','Booking or enquiry system','Advanced UI structure','Speed optimisation','Analytics setup'],outcome:'High-trust website for established businesses'},
+    {name:'Premium Website',hosting:249,price:4800,delivery:'7 days',includes:['Up to 12 pages','Full custom design system','Advanced forms and integrations','Full branding alignment','SEO foundation setup','Priority support 30 days'],outcome:'Complete digital presence for serious businesses'},
   ],
   'Logo & Graphic Design': [
     {name:"Poster Design",price:250,delivery:"24 hours",includes:["Event, sale or promo poster","Sized for WhatsApp, Facebook and Instagram","2 rounds of changes","High-quality PNG/JPG","Design only, no printing"],outcome:"Poster that gets noticed online"},
@@ -2179,20 +2183,26 @@ const SERVICES = {
     {name:"Social Media Posts: 10 a month",price:650,delivery:"Per month",includes:["10 branded posts","Captions and hashtags","Content calendar"],outcome:"Stay visible every week"},
     {name:"Social Media Posts: 20 a month",price:1100,delivery:"Per month",includes:["20 branded posts","Captions and hashtags","Content calendar","2 short videos / reels"],outcome:"Stay top of mind and get more enquiries"},
   ],
+  'Business Email': [
+    {name:"Email Starter",email:true,mailboxes:1,price:185,setup:450,delivery:'Per month',includes:["1 mailbox (you@yourbusiness.co.za)","10 GB storage","Works on phone, Gmail app and Outlook","Spam and virus protection","Set up on your phone and computer"],outcome:"A professional address instead of Gmail"},
+    {name:"Email Business",email:true,mailboxes:3,price:275,setup:450,delivery:'Per month',includes:["3 mailboxes (e.g. info@, sales@, you@)","10 GB storage each","Works on phone, Gmail app and Outlook","Spam and virus protection","Set up on your devices"],outcome:"Separate addresses for enquiries, sales and the owner"},
+    {name:"Email Team",email:true,mailboxes:5,price:365,setup:450,delivery:'Per month',includes:["5 mailboxes","10 GB storage each","Shared contacts and calendar","Spam and virus protection","Set up on everyone's devices"],outcome:"Email for a small team"},
+    {name:"Email Office",email:true,mailboxes:10,price:590,setup:450,delivery:'Per month',includes:["10 mailboxes","10 GB storage each","Shared contacts and calendar","Spam and virus protection","Priority support"],outcome:"Email for the whole office"},
+  ],
   'E-Commerce Packages': [
-    {name:'Starter Store',price:3500,delivery:'3-5 days',includes:['Online store setup','Up to 10 products','Shopping cart','WhatsApp ordering','Mobile optimisation'],outcome:'Simple online shop to start selling products'},
-    {name:'Business Store',price:4800,delivery:'5-7 days',includes:['Up to 30 products','Categories system','Payment gateway','Checkout system','Order notifications'],outcome:'Fully functional online store for small businesses'},
-    {name:'Advanced Store',price:6500,delivery:'7-10 days',includes:['Up to 100 products','Advanced categories','Automation tools','Email notifications','Shipping setup'],outcome:'Scalable e-commerce system for growing businesses'},
+    {name:'Starter Store',hosting:229,price:3500,delivery:'3-5 days',includes:['Online store setup','Up to 10 products','Shopping cart','WhatsApp ordering','Mobile optimisation'],outcome:'Simple online shop to start selling products'},
+    {name:'Business Store',hosting:299,price:4800,delivery:'5-7 days',includes:['Up to 30 products','Categories system','Payment gateway','Checkout system','Order notifications'],outcome:'Fully functional online store for small businesses'},
+    {name:'Advanced Store',hosting:399,price:6500,delivery:'7-10 days',includes:['Up to 100 products','Advanced categories','Automation tools','Email notifications','Shipping setup'],outcome:'Scalable e-commerce system for growing businesses'},
   ],
   'School Websites': [
-    {name:'School Starter Website',price:3000,delivery:'5 days',includes:['School homepage','About school','Staff page','Contact page','Admissions form','Gallery'],outcome:'Basic online presence for schools'},
-    {name:'School Professional Website',price:4500,delivery:'7 days',includes:['Everything in Starter','Announcements section','News updates','Parent info pages','Event listings'],outcome:'Strong communication website for schools'},
-    {name:'School Premium Website',price:5500,delivery:'10 days',includes:['Full custom design','Up to 12 pages','Advanced layout','Document downloads','Enhanced UX'],outcome:'Professional school website with strong branding'},
+    {name:'School Starter Website',hosting:149,price:3000,delivery:'5 days',includes:['School homepage','About school','Staff page','Contact page','Admissions form','Gallery'],outcome:'Basic online presence for schools'},
+    {name:'School Professional Website',hosting:189,price:4500,delivery:'7 days',includes:['Everything in Starter','Announcements section','News updates','Parent info pages','Event listings'],outcome:'Strong communication website for schools'},
+    {name:'School Premium Website',hosting:229,price:5500,delivery:'10 days',includes:['Full custom design','Up to 12 pages','Advanced layout','Document downloads','Enhanced UX'],outcome:'Professional school website with strong branding'},
   ],
   'Website + CRM Packages': [
-    {name:'Starter CRM Website',price:3500,delivery:'3-5 days',includes:['Website 5 pages','Lead capture system','Enquiry tracking dashboard','WhatsApp integration'],outcome:'Website that tracks customer enquiries'},
-    {name:'Business CRM Website',price:4500,delivery:'5-7 days',includes:['Up to 8 pages','Lead pipeline system','Basic CRM dashboard','Contact management','Follow-up reminders'],outcome:'Website + simple CRM for managing leads'},
-    {name:'Advanced CRM Website',price:5500,delivery:'7-10 days',includes:['Full website 10 pages','CRM pipeline system','Lead tracking automation','Analytics dashboard','Customer database'],outcome:'Business system managing website and leads'},
+    {name:'Starter CRM Website',hosting:249,price:3500,delivery:'3-5 days',includes:['Website 5 pages','Lead capture system','Enquiry tracking dashboard','WhatsApp integration'],outcome:'Website that tracks customer enquiries'},
+    {name:'Business CRM Website',hosting:299,price:4500,delivery:'5-7 days',includes:['Up to 8 pages','Lead pipeline system','Basic CRM dashboard','Contact management','Follow-up reminders'],outcome:'Website + simple CRM for managing leads'},
+    {name:'Advanced CRM Website',hosting:379,price:5500,delivery:'7-10 days',includes:['Full website 10 pages','CRM pipeline system','Lead tracking automation','Analytics dashboard','Customer database'],outcome:'Business system managing website and leads'},
   ],
   'School CRM System': [
     {name:'School CRM Starter License',price:9500,delivery:'Once-off',includes:['Core student management','Parent communication','Attendance system','Basic dashboard'],outcome:'School management system lifetime license'},
@@ -2211,24 +2221,38 @@ const r5 = x => Math.round(x / 5) * 5;
 const promoPrice = p => r5(p * (1 - PROMO.off));   // nearest R5
 /* 60% deposit to start, 40% balance on completion (not for monthly plans: those are paid each month) */
 const DEPOSIT = 0.6;
+/* Hosting: per month, cheaper the longer you pay up front. No promos on hosting. */
+const HOSTING_TERMS = [{ months: 1, off: 0, label: 'Monthly' }, { months: 3, off: 0.05, label: '3 months' }, { months: 6, off: 0.10, label: '6 months' }, { months: 12, off: 0.15, label: '12 months' }];
+const hostingPrice = (perMonth, months) => months === 1 ? perMonth : r5(perMonth * months * (1 - (HOSTING_TERMS.find(t => t.months === months) || { off: 0 }).off));
+/* Business email: R185/month for 1 mailbox, R45/month per extra mailbox, R450 once-off setup.
+   Email special: 50% off the setup fee until the end of 31 January 2027. */
+const EMAIL = { base: 185, extra: 45, setup: 450 };
+const EMAIL_SPECIAL = { name: 'Email special', off: 0.5, ends: new Date(2027, 0, 31, 23, 59, 59), endsText: '31 January 2027' };
+const emailSpecialOn = () => new Date() <= EMAIL_SPECIAL.ends;
+const emailSetupPrice = () => emailSpecialOn() ? r5(EMAIL.setup * (1 - EMAIL_SPECIAL.off)) : EMAIL.setup;
 const isMonthly = p => /month/i.test(p.delivery || '');
 const depositOf = t => r5(t * DEPOSIT);
 const fmtR = n => 'R' + Number(n || 0).toLocaleString('en-US');
 /* the money on an invoice or quote: items at normal prices, the promo, the deposit / balance */
+/* Hosting, email and email setup lines are "paid in full": no promo, no deposit split. */
 function docMoney(items, promo, paytype) {
-  const list = items.reduce((t, i) => t + (+i.amount || 0), 0);
-  const total = promo ? items.reduce((t, i) => t + promoPrice(+i.amount || 0), 0) : list;
-  const deposit = depositOf(total), balance = total - deposit;
-  const due = paytype === 'deposit' ? deposit : paytype === 'balance' ? balance : total;
-  return { list, discount: list - total, total, deposit, balance, due };
+  const amt = i => +i.amount || 0, sum = a => a.reduce((t, i) => t + amt(i), 0);
+  const proj = items.filter(i => !i.recurring), rec = items.filter(i => i.recurring);
+  const projList = sum(proj), recurring = sum(rec);
+  const project = promo ? proj.reduce((t, i) => t + promoPrice(amt(i)), 0) : projList;
+  const deposit = depositOf(project), balance = project - deposit;
+  const total = project + recurring;
+  const due = paytype === 'deposit' ? deposit + recurring : paytype === 'balance' ? balance : total;
+  return { list: projList + recurring, projList, discount: projList - project, project, recurring, total, deposit, balance, due };
 }
 function moneySummaryHTML(m, promo, paytype, sym) {
   sym = sym || 'R';
   const f = n => sym + Number(n || 0).toLocaleString('en-US');
-  let h = '<div class="ms-row"><span>Items (normal price)</span><b>' + f(m.list) + '</b></div>';
-  if (promo) h += '<div class="ms-row promo"><span>🎄 ' + PROMO.name + ' (' + Math.round(PROMO.off * 100) + '% off)</span><b>-' + f(m.discount) + '</b></div>';
-  h += '<div class="ms-row"><span>Project total</span><b>' + f(m.total) + '</b></div>';
+  let h = '<div class="ms-row"><span>Websites & design (normal price)</span><b>' + f(m.projList) + '</b></div>';
+  if (promo && m.discount) h += '<div class="ms-row promo"><span>🎄 ' + PROMO.name + ' (' + Math.round(PROMO.off * 100) + '% off)</span><b>-' + f(m.discount) + '</b></div>';
+  h += '<div class="ms-row"><span>Project total</span><b>' + f(m.project) + '</b></div>';
   h += '<div class="ms-row muted"><span>60% deposit · 40% balance</span><b>' + f(m.deposit) + ' · ' + f(m.balance) + '</b></div>';
+  if (m.recurring) h += '<div class="ms-row"><span>Hosting / email (paid in full, no promo)</span><b>' + f(m.recurring) + '</b></div>';
   if (paytype) h += '<div class="ms-row due"><span>Due on this invoice</span><b>' + f(m.due) + '</b></div>';
   return h;
 }
@@ -2239,7 +2263,7 @@ function renderServices(){
   const el = $('#services-content');
   if(!el) return;
   let html = '';
-  if (promoOn()) html += '<div class="promo-banner">🎄 <b>' + PROMO.name + ':</b> ' + Math.round(PROMO.off * 100) + '% off every package until ' + PROMO.endsText + '.</div>';
+  if (promoOn()) html += '<div class="promo-banner">🎄 <b>' + PROMO.name + ':</b> ' + Math.round(PROMO.off * 100) + '% off websites, design and systems until ' + PROMO.endsText + ' (not on hosting or email).'+(emailSpecialOn()?' 🎉 <b>' + EMAIL_SPECIAL.name + ':</b> email setup R' + emailSetupPrice() + ' instead of R' + EMAIL.setup + '.':'')+'</div>';
   Object.entries(SERVICES).forEach(function(entry){
     const cat = entry[0], pkgs = entry[1];
     html += '<div class="panel" style="margin-bottom:18px">';
@@ -2248,17 +2272,19 @@ function renderServices(){
     pkgs.forEach(function(p){
       html += '<div class="service-card">';
       html += '<div class="svc-name">'+esc(p.name)+'</div>';
-      html += '<div class="svc-price">R'+p.price.toLocaleString()+'</div>';
+      html += '<div class="svc-price">R'+p.price.toLocaleString()+(isMonthly(p)?'<span class="per">/month</span>':'')+'</div>';
+      if (p.hosting) html += '<div class="svc-hosting">🖥 <b>Hosting</b> R'+p.hosting+'/month · 3 months '+fmtR(hostingPrice(p.hosting,3))+' · 6 months '+fmtR(hostingPrice(p.hosting,6))+' · 12 months '+fmtR(hostingPrice(p.hosting,12))+'<br><span class="muted">SSL, backups, updates and support · no promo on hosting</span></div>';
+      if (p.email) html += '<div class="svc-hosting">✉️ '+p.mailboxes+' mailbox'+(p.mailboxes>1?'es':'')+' · extra mailbox R'+EMAIL.extra+'/month<br>Setup R'+EMAIL.setup+' once-off'+(emailSpecialOn()?' · <b class="special">🎉 '+EMAIL_SPECIAL.name+': R'+emailSetupPrice()+'</b> (50% off until '+EMAIL_SPECIAL.endsText+')':'')+'</div>';
       if (!isMonthly(p)) html += '<div class="svc-deposit">60% deposit <b>' + fmtR(depositOf(p.price)) + '</b> · balance ' + fmtR(p.price - depositOf(p.price)) + '</div>';
       else html += '<div class="svc-deposit">Paid monthly, no deposit</div>';
-      if (promoOn()) { const pp = promoPrice(p.price); html += '<div class="svc-promo">🎄 ' + PROMO.name + ': <b>R' + pp.toLocaleString() + '</b><span class="was">R' + p.price.toLocaleString() + '</span><br>' + Math.round(PROMO.off * 100) + '% off · save R' + (p.price - pp).toLocaleString() + ' · until ' + PROMO.endsText + (isMonthly(p) ? '' : '<br>Promo deposit <b class="dep">' + fmtR(depositOf(pp)) + '</b> · balance ' + fmtR(pp - depositOf(pp))) + '</div>'; }
+      if (promoOn() && !isMonthly(p)) { const pp = promoPrice(p.price); html += '<div class="svc-promo">🎄 ' + PROMO.name + ': <b>R' + pp.toLocaleString() + '</b><span class="was">R' + p.price.toLocaleString() + '</span><br>' + Math.round(PROMO.off * 100) + '% off · save R' + (p.price - pp).toLocaleString() + ' · until ' + PROMO.endsText + (isMonthly(p) ? '' : '<br>Promo deposit <b class="dep">' + fmtR(depositOf(pp)) + '</b> · balance ' + fmtR(pp - depositOf(pp))) + '</div>'; }
       html += '<div class="svc-delivery">Delivery: '+esc(p.delivery)+'</div>';
       html += '<ul class="svc-includes">';
       p.includes.forEach(function(i){ html += '<li>'+esc(i)+'</li>'; });
       html += '</ul>';
       html += '<div class="svc-outcome">'+esc(p.outcome)+'</div>';
       html += '<button class="btn btn-primary btn-sm svc-attach-btn" style="width:100%;margin-top:10px" data-pkg="'+esc(p.name)+'" data-price="'+p.price+'">Attach to Lead</button>';
-      if (promoOn()) html += '<button class="btn btn-ghost btn-sm svc-attach-btn" style="width:100%;margin-top:6px" data-pkg="'+esc(p.name)+'" data-price="'+promoPrice(p.price)+'">🎄 Attach at promo price (R'+promoPrice(p.price).toLocaleString()+')</button>';
+      if (promoOn() && !isMonthly(p)) html += '<button class="btn btn-ghost btn-sm svc-attach-btn" style="width:100%;margin-top:6px" data-pkg="'+esc(p.name)+'" data-price="'+promoPrice(p.price)+'">🎄 Attach at promo price (R'+promoPrice(p.price).toLocaleString()+')</button>';
       html += '</div>';
     });
     html += '</div></div>';
@@ -2365,21 +2391,44 @@ function renderInvItems(){
 }
 
 function packageOptionsHTML(){
-  return '<option value="">＋ Add a package (normal price)…</option>' + Object.entries(SERVICES).map(function(e){
-    return '<optgroup label="'+esc(e[0])+'">' + e[1].map(function(p){ return '<option value="'+esc(p.name)+'">'+esc(p.name)+' · R'+p.price.toLocaleString()+'</option>'; }).join('') + '</optgroup>';
+  var h = '<option value="">＋ Add a package, hosting or email…</option>' + Object.entries(SERVICES).map(function(e){
+    return '<optgroup label="'+esc(e[0])+'">' + e[1].map(function(p){
+      return '<option value="'+esc(p.name)+'">'+esc(p.name)+' · R'+p.price.toLocaleString()+(p.email?'/month + setup':isMonthly(p)?'/month':'')+'</option>';
+    }).join('') + '</optgroup>';
   }).join('');
+  h += '<optgroup label="Hosting (no promo)">' + ALL_PACKAGES.filter(function(p){ return p.hosting; }).map(function(p){
+    return HOSTING_TERMS.map(function(t){ return '<option value="H|'+esc(p.name)+'|'+t.months+'">Hosting: '+esc(p.name)+' · '+t.label+' R'+hostingPrice(p.hosting,t.months).toLocaleString()+'</option>'; }).join('');
+  }).join('') + '</optgroup>';
+  h += '<optgroup label="Email extras"><option value="E|extra">Extra mailbox · R'+EMAIL.extra+'/month</option><option value="E|setup">Email setup · R'+emailSetupPrice()+(emailSpecialOn()?' (special, normally R'+EMAIL.setup+')':'')+'</option></optgroup>';
+  return h;
+}
+/* the lines a picker choice adds */
+function pickerLines(v){
+  if(v.indexOf('H|')===0){
+    var parts = v.split('|'), pk = ALL_PACKAGES.find(function(p){ return p.name===parts[1]; }), months = +parts[2];
+    if(!pk) return [];
+    var t = HOSTING_TERMS.find(function(x){ return x.months===months; });
+    return [{desc:'Hosting: '+pk.name+' ('+t.label.toLowerCase()+(months>1?', R'+pk.hosting+'/month less '+Math.round(t.off*100)+'%':'')+')', amount: hostingPrice(pk.hosting, months), recurring:true}];
+  }
+  if(v==='E|extra') return [{desc:'Extra mailbox (monthly)', amount: EMAIL.extra, recurring:true}];
+  if(v==='E|setup') return [{desc:'Email setup (once-off)'+(emailSpecialOn()?' · '+EMAIL_SPECIAL.name+' 50% off':''), amount: emailSetupPrice(), recurring:true}];
+  var pkg = ALL_PACKAGES.find(function(p){ return p.name===v; });
+  if(!pkg) return [];
+  if(pkg.email) return [{desc:pkg.name+' email, '+pkg.mailboxes+' mailbox'+(pkg.mailboxes>1?'es':'')+' (monthly)', amount: pkg.price, recurring:true},
+                        {desc:'Email setup (once-off)'+(emailSpecialOn()?' · '+EMAIL_SPECIAL.name+' 50% off':''), amount: emailSetupPrice(), recurring:true}];
+  return [{desc: pkg.name, amount: pkg.price, recurring: isMonthly(pkg) || undefined}];
 }
 function wirePackagePicker(selId, items, rerender){
   var sel = $(selId); if(!sel) return;
   sel.innerHTML = packageOptionsHTML();
   sel.onchange = function(){
-    var pkg = ALL_PACKAGES.find(function(p){ return p.name===sel.value; });
+    var lines = pickerLines(sel.value);
     sel.value = '';
-    if(!pkg) return;
+    if(!lines.length) return;
     var arr = items();
-    /* replace the empty starter line, else add a line */
+    /* replace the empty starter line, else add */
     if(arr.length===1 && !arr[0].amount && (/^Web Development Services$/.test(arr[0].desc) || !arr[0].desc)) arr.splice(0,1);
-    arr.push({desc: pkg.name, amount: pkg.price});
+    lines.forEach(function(l){ arr.push(l); });
     rerender();
   };
 }
@@ -2502,7 +2551,7 @@ function openNewInvoice(lead){
     var pk = ALL_PACKAGES.find(function(p){ return p.name===desc; });
     if(pk && amt && amt===promoPrice(pk.price) && amt!==pk.price){ amt = pk.price; $('#inv-promo').checked = true; }
     else if(pk && amt===pk.price && /\nPromo: no/.test(lead.notes||'')) $('#inv-promo').checked = false;
-    invItems = [{desc: desc, amount: amt}];
+    invItems = (pk && isMonthly(pk)) ? pickerLines(pk.name) : [{desc: desc, amount: amt}];
   } else {
     $('#inv-client').value = '';
     $('#inv-phone').value = '';
@@ -2541,7 +2590,7 @@ function openInvoiceById(id){
   if(lbl) lbl.textContent = inv.branch==='ZW' ? 'Total (USD)' : 'Total (VAT incl.) R';
   setupBranchToggle();
   /* restore line items */
-  invItems = (inv.items && inv.items.length) ? inv.items.map(function(i){ return {desc:i.desc||'',amount:i.amount||0}; }) : [{desc: inv.package_name||'Web Development Services', amount: inv.amount||0}];
+  invItems = (inv.items && inv.items.length) ? inv.items.map(function(i){ return {desc:i.desc||'',amount:i.amount||0,recurring:i.recurring||undefined}; }) : [{desc: inv.package_name||'Web Development Services', amount: inv.amount||0}];
   var addBtn = $('#add-item-btn');
   if(addBtn) addBtn.onclick = function(){ invItems.push({desc:'',amount:0}); renderInvItems(); };
   renderInvItems();
@@ -2583,8 +2632,11 @@ $('#preview-invoice-btn').onclick = function(){
     paytype: paytype,
     promo: promo,
     list_total: money.list,
+    proj_list: money.projList,
     discount: money.discount,
-    project_total: money.total,
+    project_total: money.project,
+    recurring_total: money.recurring,
+    grand_total: money.total,
     deposit: money.deposit,
     balance: money.balance,
     deposit_of: window._invDepositOf || null,
@@ -2626,7 +2678,8 @@ $('#balance-invoice-btn').onclick = async function(){
   $('#inv-promo').checked = !!dep.promo;
   $('#inv-notes').value = 'Balance for deposit invoice '+dep.number+' (deposit of '+(dep.branch==='ZW'?'USD ':'R')+Number(dep.deposit||0).toLocaleString('en-US')+' received)';
   window._invDepositOf = dep.number;
-  invItems = (dep.items||[]).map(function(i){ return {desc:i.desc, amount:i.amount}; });
+  /* the balance is for the website / design work; hosting and email were paid in full */
+  invItems = (dep.items||[]).filter(function(i){ return !i.recurring; }).map(function(i){ return {desc:i.desc, amount:i.amount}; });
   renderInvItems();
 };
 
@@ -2685,8 +2738,9 @@ function invMoneyLines(inv){
   if(!inv.paytype) return '';
   var s = inv.branch==='ZW' ? 'USD ' : 'R', f = function(n){ return s+Number(n||0).toLocaleString('en-US'); };
   var t = '';
-  if(inv.promo) t += 'Normal price: '+f(inv.list_total)+'\n'+PROMO.name+' (25% off): -'+f(inv.discount)+'\n';
+  if(inv.promo && inv.discount) t += 'Normal price: '+f(inv.proj_list!=null?inv.proj_list:inv.list_total)+'\n'+PROMO.name+' (25% off): -'+f(inv.discount)+'\n';
   t += 'Project total: '+f(inv.project_total)+'\n';
+  if(inv.recurring_total && inv.paytype!=='balance') t += 'Hosting / email (paid in full): '+f(inv.recurring_total)+'\n';
   if(inv.paytype==='deposit') t += 'Deposit to start (60%): '+f(inv.deposit)+'\nBalance on completion (40%): '+f(inv.balance)+'\n';
   if(inv.paytype==='balance') t += 'Deposit paid (60%): '+f(inv.deposit)+'\nBalance now due (40%): '+f(inv.balance)+'\n';
   return t;
@@ -2743,9 +2797,10 @@ function buildInvoiceHTML(inv){
   /* invoices with a payment type: every item at its normal price, then the promo and the deposit / balance */
   if(inv.paytype){
     var cell = 'padding:12px 16px;border-bottom:1px solid #eee;', money = function(n){ return sym+Number(n||0).toLocaleString('en-ZA',{minimumFractionDigits:2}); };
-    var rows = (inv.items||[]).map(function(item){ return '<tr><td style="'+cell+'">'+esc(item.desc)+'</td><td style="'+cell+'text-align:right;">'+money(item.amount)+'</td></tr>'; }).join('');
-    if(inv.promo) rows += '<tr><td style="'+cell+'color:#16a34a;font-weight:600;">🎄 '+PROMO.name+' (25% off, until '+PROMO.endsText+')</td><td style="'+cell+'text-align:right;color:#16a34a;font-weight:600;">-'+money(inv.discount)+'</td></tr>';
-    rows += '<tr><td style="'+cell+'font-weight:700;">Project total</td><td style="'+cell+'text-align:right;font-weight:700;">'+money(inv.project_total)+'</td></tr>';
+    var rows = (inv.items||[]).map(function(item){ return '<tr><td style="'+cell+'">'+esc(item.desc)+(item.recurring?' <span style="color:#888;font-size:11px;">(paid in full, no promo)</span>':'')+'</td><td style="'+cell+'text-align:right;">'+money(item.amount)+'</td></tr>'; }).join('');
+    if(inv.promo && inv.discount) rows += '<tr><td style="'+cell+'color:#16a34a;font-weight:600;">🎄 '+PROMO.name+' (25% off, until '+PROMO.endsText+')</td><td style="'+cell+'text-align:right;color:#16a34a;font-weight:600;">-'+money(inv.discount)+'</td></tr>';
+    rows += '<tr><td style="'+cell+'font-weight:700;">Project total'+(inv.recurring_total?' (websites & design)':'')+'</td><td style="'+cell+'text-align:right;font-weight:700;">'+money(inv.project_total)+'</td></tr>';
+    if(inv.recurring_total && inv.paytype!=='balance') rows += '<tr><td style="'+cell+'">Hosting / email <b>(paid in full now)</b></td><td style="'+cell+'text-align:right;font-weight:700;">'+money(inv.recurring_total)+'</td></tr>';
     if(inv.paytype==='deposit') rows += '<tr><td style="'+cell+'">60% deposit to start the work <b>(due now)</b></td><td style="'+cell+'text-align:right;font-weight:700;">'+money(inv.deposit)+'</td></tr><tr><td style="'+cell+'color:#666;">40% balance on completion (not due yet)</td><td style="'+cell+'text-align:right;color:#666;">'+money(inv.balance)+'</td></tr>';
     if(inv.paytype==='balance') rows += '<tr><td style="'+cell+'color:#666;">Less 60% deposit paid</td><td style="'+cell+'text-align:right;color:#666;">-'+money(inv.deposit)+'</td></tr><tr><td style="'+cell+'">40% balance <b>(due now)</b></td><td style="'+cell+'text-align:right;font-weight:700;">'+money(inv.balance)+'</td></tr>';
     var start = html.lastIndexOf('<tr><td style="padding:14px 16px;font-weight:600;');
@@ -2916,7 +2971,7 @@ function openQuoteById(id){
   if(q.branch==='ZW'){if(zwR)zwR.checked=true;}else{if(zaR)zaR.checked=true;}
   var lbl=$('#qt-amount-label');if(lbl)lbl.textContent=q.branch==='ZW'?'Total (USD)':'Total (ZAR)';
   setupQtBranchToggle();
-  qtItems=(q.items&&q.items.length)?q.items.map(function(i){return{desc:i.desc||'',amount:i.amount||0};}):[{desc:q.package_name||'Web Development Services',amount:q.amount||0}];
+  qtItems=(q.items&&q.items.length)?q.items.map(function(i){return{desc:i.desc||'',amount:i.amount||0,recurring:i.recurring||undefined};}):[{desc:q.package_name||'Web Development Services',amount:q.amount||0}];
   var addBtn=$('#add-qt-item-btn');
   if(addBtn)addBtn.onclick=function(){qtItems.push({desc:'',amount:0});renderQtItems();};
   renderQtItems();
@@ -2977,7 +3032,7 @@ $('#preview-quote-btn').onclick=function(){
     items:qtItems.filter(function(i){return i.desc;}),
     package_name:qtItems.filter(function(i){return i.desc;}).map(function(i){return i.desc;}).join(', '),
     amount:amount,notes:$('#qt-notes').value.trim(),branch:branch,
-    promo:qpromo,list_total:qm.list,discount:qm.discount,deposit:qm.deposit,balance:qm.balance,
+    promo:qpromo,list_total:qm.list,proj_list:qm.projList,discount:qm.discount,project_total:qm.project,recurring_total:qm.recurring,deposit:qm.deposit,balance:qm.balance,
   };
   currentQuote=q;
   $('#quote-preview-html').innerHTML=buildQuoteHTML(q);
@@ -3020,9 +3075,10 @@ $('#wa-quote-btn').onclick=function(){
   var msg='Hi '+q.client+' \ud83d\udc4b\n\nPlease find your quotation details below:\n\n'+
     'Quote: '+q.number+'\nDate: '+q.date+'\nValid until: '+q.valid+'\n'+
     'Services: '+q.package_name+'\n'+
-    (q.promo?'Normal price: '+sym+Number(q.list_total||0).toLocaleString('en-US')+'\n'+PROMO.name+' (25% off): -'+sym+Number(q.discount||0).toLocaleString('en-US')+'\n':'')+
+    (q.promo&&q.discount?'Normal price: '+sym+Number(q.proj_list!=null?q.proj_list:q.list_total||0).toLocaleString('en-US')+'\n'+PROMO.name+' (25% off): -'+sym+Number(q.discount||0).toLocaleString('en-US')+'\n':'')+
     'Total: '+sym+Number(q.amount).toLocaleString('en-US')+(isZW?' USD':' ZAR')+'\n'+
-    (q.deposit!=null?'To start: 60% deposit '+sym+Number(q.deposit).toLocaleString('en-US')+', balance '+sym+Number(q.balance).toLocaleString('en-US')+' on completion\n':'')+'\n'+
+    (q.deposit!=null&&q.project_total!==0?'To start: 60% deposit '+sym+Number(q.deposit).toLocaleString('en-US')+', balance '+sym+Number(q.balance).toLocaleString('en-US')+' on completion\n':'')+
+    (q.recurring_total?'Hosting / email (paid in full, no promo): '+sym+Number(q.recurring_total).toLocaleString('en-US')+'\n':'')+'\n'+
     'To accept this quote, please reply or contact us:\n'+
     (isZW?'info@techmanic.co.za | +263 77 172 8515':'info@techmanic.co.za | 067 665 9966');
   var phone=q.phone.replace(/[^\d]/g,'');
@@ -3069,12 +3125,15 @@ function buildQuoteHTML(q){
   itemsToShow.forEach(function(item){
     html+='<tr><td style="padding:12px 16px;border-bottom:1px solid #eee;">'+esc(item.desc)+'</td><td style="padding:12px 16px;text-align:right;border-bottom:1px solid #eee;">'+sym+Number(item.amount||0).toLocaleString('en-ZA',{minimumFractionDigits:2})+'</td></tr>';
   });
-  if(q.promo)html+='<tr><td style="padding:12px 16px;border-bottom:1px solid #eee;color:#16a34a;font-weight:600;">🎄 '+PROMO.name+' (25% off, until '+PROMO.endsText+')</td><td style="padding:12px 16px;text-align:right;border-bottom:1px solid #eee;color:#16a34a;font-weight:600;">-'+sym+Number(q.discount||0).toLocaleString('en-ZA',{minimumFractionDigits:2})+'</td></tr>';
+  if(q.promo&&q.discount)html+='<tr><td style="padding:12px 16px;border-bottom:1px solid #eee;color:#16a34a;font-weight:600;">🎄 '+PROMO.name+' (25% off, until '+PROMO.endsText+')</td><td style="padding:12px 16px;text-align:right;border-bottom:1px solid #eee;color:#16a34a;font-weight:600;">-'+sym+Number(q.discount||0).toLocaleString('en-ZA',{minimumFractionDigits:2})+'</td></tr>';
   html+='</tbody></table>';
   /* Total */
   html+='<div style="display:flex;justify-content:flex-end;margin-bottom:28px;">';
   html+='<div style="min-width:240px;"><div style="display:flex;justify-content:space-between;padding:12px 0;font-size:16px;font-weight:800;border-top:2px solid #4dabf7;"><span>Total'+(isZW?' (USD)':' (ZAR)')+'</span><span style="color:#4dabf7;">'+sym+Number(q.amount||0).toLocaleString('en-ZA',{minimumFractionDigits:2})+'</span></div></div></div>';
-  if(q.deposit!=null)html+='<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px 18px;margin-bottom:24px;font-size:13px;color:#14532d;line-height:1.7;"><b>Payment:</b> 60% deposit of <b>'+sym+Number(q.deposit).toLocaleString('en-ZA',{minimumFractionDigits:2})+'</b> to start, balance of '+sym+Number(q.balance).toLocaleString('en-ZA',{minimumFractionDigits:2})+' on completion.</div>';
+  if(q.deposit!=null){var qf=function(n){return sym+Number(n||0).toLocaleString('en-ZA',{minimumFractionDigits:2});};
+    html+='<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px 18px;margin-bottom:24px;font-size:13px;color:#14532d;line-height:1.7;"><b>Payment:</b> '+
+      (q.project_total!==0?'60% deposit of <b>'+qf(q.deposit)+'</b> to start, balance of '+qf(q.balance)+' on completion.':'')+
+      (q.recurring_total?' Hosting / email of <b>'+qf(q.recurring_total)+'</b> paid in full with the deposit (no promo on hosting or email).':'')+'</div>';}
   /* Contact to accept */
   html+='<div style="background:#eff8ff;border:1px solid #bfdbfe;border-radius:10px;padding:18px;margin-bottom:24px;">';
   html+='<div style="font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#1d4ed8;font-weight:700;margin-bottom:8px;">To Accept This Quote</div>';
