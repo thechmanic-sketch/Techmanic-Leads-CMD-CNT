@@ -2187,7 +2187,7 @@ const SERVICES = {
     {name:"Email Starter",email:true,mailboxes:1,price:185,setup:450,delivery:'Per month',includes:["1 mailbox (you@yourbusiness.co.za)","10 GB storage","Works on phone, Gmail app and Outlook","Spam and virus protection","Set up on your phone and computer"],outcome:"A professional address instead of Gmail"},
     {name:"Email Business",email:true,mailboxes:3,price:275,setup:450,delivery:'Per month',includes:["3 mailboxes (e.g. info@, sales@, you@)","10 GB storage each","Works on phone, Gmail app and Outlook","Spam and virus protection","Set up on your devices"],outcome:"Separate addresses for enquiries, sales and the owner"},
     {name:"Email Team",email:true,mailboxes:5,price:365,setup:450,delivery:'Per month',includes:["5 mailboxes","10 GB storage each","Shared contacts and calendar","Spam and virus protection","Set up on everyone's devices"],outcome:"Email for a small team"},
-    {name:"Email Office",email:true,mailboxes:10,price:590,setup:450,delivery:'Per month',includes:["10 mailboxes","10 GB storage each","Shared contacts and calendar","Spam and virus protection","Priority support"],outcome:"Email for the whole office"},
+    {name:"Email Office",email:true,mailboxes:10,price:690,setup:450,delivery:'Per month',includes:["10 mailboxes","10 GB storage each","Shared contacts and calendar","Spam and virus protection","Priority support"],outcome:"Email for the whole office"},
   ],
   'E-Commerce Packages': [
     {name:'Starter Store',hosting:229,price:3500,delivery:'3-5 days',includes:['Online store setup','Up to 10 products','Shopping cart','WhatsApp ordering','Mobile optimisation'],outcome:'Simple online shop to start selling products'},
@@ -2224,9 +2224,9 @@ const DEPOSIT = 0.6;
 /* Hosting: per month, cheaper the longer you pay up front. No promos on hosting. */
 const HOSTING_TERMS = [{ months: 1, off: 0, label: 'Monthly' }, { months: 3, off: 0.05, label: '3 months' }, { months: 6, off: 0.10, label: '6 months' }, { months: 12, off: 0.15, label: '12 months' }];
 const hostingPrice = (perMonth, months) => months === 1 ? perMonth : r5(perMonth * months * (1 - (HOSTING_TERMS.find(t => t.months === months) || { off: 0 }).off));
-/* Business email: R185/month for 1 mailbox, R45/month per extra mailbox, R450 once-off setup.
+/* Business email: R185/month for 1 mailbox, R45/month per extra mailbox up to 5, R65/month for the 6th and up, R450 once-off setup.
    Email special: 50% off the setup fee until the end of 31 January 2027. */
-const EMAIL = { base: 185, extra: 45, setup: 450 };
+const EMAIL = { base: 185, extra: 45, extraLarge: 65, setup: 450, domain: 150 };
 const EMAIL_SPECIAL = { name: 'Email special', off: 0.5, ends: new Date(2027, 0, 31, 23, 59, 59), endsText: '31 January 2027' };
 const emailSpecialOn = () => new Date() <= EMAIL_SPECIAL.ends;
 const emailSetupPrice = () => emailSpecialOn() ? r5(EMAIL.setup * (1 - EMAIL_SPECIAL.off)) : EMAIL.setup;
@@ -2273,8 +2273,8 @@ function renderServices(){
       html += '<div class="service-card">';
       html += '<div class="svc-name">'+esc(p.name)+'</div>';
       html += '<div class="svc-price">R'+p.price.toLocaleString()+(isMonthly(p)?'<span class="per">/month</span>':'')+'</div>';
-      if (p.hosting) html += '<div class="svc-hosting">🖥 <b>Hosting</b> R'+p.hosting+'/month · 3 months '+fmtR(hostingPrice(p.hosting,3))+' · 6 months '+fmtR(hostingPrice(p.hosting,6))+' · 12 months '+fmtR(hostingPrice(p.hosting,12))+'<br><span class="muted">SSL, backups, updates and support · no promo on hosting</span></div>';
-      if (p.email) html += '<div class="svc-hosting">✉️ '+p.mailboxes+' mailbox'+(p.mailboxes>1?'es':'')+' · extra mailbox R'+EMAIL.extra+'/month<br>Setup R'+EMAIL.setup+' once-off'+(emailSpecialOn()?' · <b class="special">🎉 '+EMAIL_SPECIAL.name+': R'+emailSetupPrice()+'</b> (50% off until '+EMAIL_SPECIAL.endsText+')':'')+'</div>';
+      if (p.hosting) html += '<div class="svc-hosting">🖥 <b>Hosting + domain</b> R'+p.hosting+'/month · 3 months '+fmtR(hostingPrice(p.hosting,3))+' · 6 months '+fmtR(hostingPrice(p.hosting,6))+' · 12 months '+fmtR(hostingPrice(p.hosting,12))+'<br><span class="muted">.co.za domain included (registration and renewal while hosted), SSL, backups, updates and support · no promo on hosting</span></div>';
+      if (p.email) html += '<div class="svc-hosting">✉️ '+p.mailboxes+' mailbox'+(p.mailboxes>1?'es':'')+' · extra mailbox R'+EMAIL.extra+'/month (R'+EMAIL.extraLarge+' from the 6th)<br>Domain included with our hosting, or R'+EMAIL.domain+'/year on its own<br>Setup R'+EMAIL.setup+' once-off'+(emailSpecialOn()?' · <b class="special">🎉 '+EMAIL_SPECIAL.name+': R'+emailSetupPrice()+'</b> (50% off until '+EMAIL_SPECIAL.endsText+')':'')+'</div>';
       if (!isMonthly(p)) html += '<div class="svc-deposit">60% deposit <b>' + fmtR(depositOf(p.price)) + '</b> · balance ' + fmtR(p.price - depositOf(p.price)) + '</div>';
       else html += '<div class="svc-deposit">Paid monthly, no deposit</div>';
       if (promoOn() && !isMonthly(p)) { const pp = promoPrice(p.price); html += '<div class="svc-promo">🎄 ' + PROMO.name + ': <b>R' + pp.toLocaleString() + '</b><span class="was">R' + p.price.toLocaleString() + '</span><br>' + Math.round(PROMO.off * 100) + '% off · save R' + (p.price - pp).toLocaleString() + ' · until ' + PROMO.endsText + (isMonthly(p) ? '' : '<br>Promo deposit <b class="dep">' + fmtR(depositOf(pp)) + '</b> · balance ' + fmtR(pp - depositOf(pp))) + '</div>'; }
@@ -2399,7 +2399,7 @@ function packageOptionsHTML(){
   h += '<optgroup label="Hosting (no promo)">' + ALL_PACKAGES.filter(function(p){ return p.hosting; }).map(function(p){
     return HOSTING_TERMS.map(function(t){ return '<option value="H|'+esc(p.name)+'|'+t.months+'">Hosting: '+esc(p.name)+' · '+t.label+' R'+hostingPrice(p.hosting,t.months).toLocaleString()+'</option>'; }).join('');
   }).join('') + '</optgroup>';
-  h += '<optgroup label="Email extras"><option value="E|extra">Extra mailbox · R'+EMAIL.extra+'/month</option><option value="E|setup">Email setup · R'+emailSetupPrice()+(emailSpecialOn()?' (special, normally R'+EMAIL.setup+')':'')+'</option></optgroup>';
+  h += '<optgroup label="Email extras"><option value="E|extra">Extra mailbox (2nd to 5th) · R'+EMAIL.extra+'/month</option><option value="E|extra6">Extra mailbox (6th and up) · R'+EMAIL.extraLarge+'/month</option><option value="E|domain">Domain only (.co.za, 1 year, for email without our hosting) · R'+EMAIL.domain+'</option><option value="E|setup">Email setup · R'+emailSetupPrice()+(emailSpecialOn()?' (special, normally R'+EMAIL.setup+')':'')+'</option></optgroup>';
   return h;
 }
 /* the lines a picker choice adds */
@@ -2408,9 +2408,11 @@ function pickerLines(v){
     var parts = v.split('|'), pk = ALL_PACKAGES.find(function(p){ return p.name===parts[1]; }), months = +parts[2];
     if(!pk) return [];
     var t = HOSTING_TERMS.find(function(x){ return x.months===months; });
-    return [{desc:'Hosting: '+pk.name+' ('+t.label.toLowerCase()+(months>1?', R'+pk.hosting+'/month less '+Math.round(t.off*100)+'%':'')+')', amount: hostingPrice(pk.hosting, months), recurring:true}];
+    return [{desc:'Hosting incl. .co.za domain: '+pk.name+' ('+t.label.toLowerCase()+(months>1?', R'+pk.hosting+'/month less '+Math.round(t.off*100)+'%':'')+')', amount: hostingPrice(pk.hosting, months), recurring:true}];
   }
   if(v==='E|extra') return [{desc:'Extra mailbox (monthly)', amount: EMAIL.extra, recurring:true}];
+  if(v==='E|extra6') return [{desc:'Extra mailbox, 6th and up (monthly)', amount: EMAIL.extraLarge, recurring:true}];
+  if(v==='E|domain') return [{desc:'Domain registration (.co.za, 1 year)', amount: EMAIL.domain, recurring:true}];
   if(v==='E|setup') return [{desc:'Email setup (once-off)'+(emailSpecialOn()?' · '+EMAIL_SPECIAL.name+' 50% off':''), amount: emailSetupPrice(), recurring:true}];
   var pkg = ALL_PACKAGES.find(function(p){ return p.name===v; });
   if(!pkg) return [];
