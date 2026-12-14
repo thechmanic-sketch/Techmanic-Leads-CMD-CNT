@@ -2190,9 +2190,9 @@ const SERVICES = {
     {name:"Email Office",email:true,mailboxes:10,price:690,setup:950,delivery:'Per month',includes:["10 mailboxes","10 GB storage each","Shared contacts and calendar","Spam and virus protection","Priority support"],outcome:"Email for the whole office"},
   ],
   'E-Commerce Packages': [
-    {name:'Starter Store',hosting:229,price:3500,delivery:'3-5 days',includes:['Online store setup','Up to 10 products','Shopping cart','WhatsApp ordering','Mobile optimisation'],outcome:'Simple online shop to start selling products'},
-    {name:'Business Store',hosting:299,price:4800,delivery:'5-7 days',includes:['Up to 30 products','Categories system','Payment gateway','Checkout system','Order notifications'],outcome:'Fully functional online store for small businesses'},
-    {name:'Advanced Store',hosting:349,price:6500,delivery:'7-10 days',includes:['Up to 100 products','Advanced categories','Automation tools','Email notifications','Shipping setup'],outcome:'Scalable e-commerce system for growing businesses'},
+    {name:'Starter Store',hosting:175,price:3500,delivery:'3-5 days',includes:['Online store setup','Up to 10 products','Shopping cart','WhatsApp ordering','Mobile optimisation'],outcome:'Simple online shop to start selling products'},
+    {name:'Business Store',hosting:239,price:4800,delivery:'5-7 days',includes:['Up to 30 products','Categories system','Payment gateway','Checkout system','Order notifications'],outcome:'Fully functional online store for small businesses'},
+    {name:'Advanced Store',hosting:299,price:6500,delivery:'7-10 days',includes:['Up to 100 products','Advanced categories','Automation tools','Email notifications','Shipping setup'],outcome:'Scalable e-commerce system for growing businesses'},
   ],
   'School Websites': [
     {name:'School Starter Website',hosting:149,price:3000,delivery:'5 days',includes:['School homepage','About school','Staff page','Contact page','Admissions form','Gallery'],outcome:'Basic online presence for schools'},
@@ -3073,6 +3073,17 @@ $('#download-quote-btn').onclick=function(){
   toast('Print dialog opened — save as PDF');
 };
 
+/* hosting choices for each website / store on a quote (ZAR only) */
+function quoteHostingText(q){
+  if(q.branch==='ZW')return '';
+  var t='';
+  (q.items||[]).forEach(function(i){
+    var pk=ALL_PACKAGES.find(function(p){return p.hosting&&p.name===i.desc;});
+    if(!pk)return;
+    t+='\nHosting for '+pk.name+' (.co.za domain included, no promo):\n'+HOSTING_TERMS.map(function(h){return '• '+h.label+': R'+hostingPrice(pk.hosting,h.months).toLocaleString('en-US')+(h.months>1?' (R'+Math.round(hostingPrice(pk.hosting,h.months)/h.months)+'/month, '+Math.round(h.off*100)+'% off)':'');}).join('\n')+'\n';
+  });
+  return t;
+}
 $('#wa-quote-btn').onclick=function(){
   if(!currentQuote)return;
   var q=currentQuote;
@@ -3084,7 +3095,7 @@ $('#wa-quote-btn').onclick=function(){
     (q.promo&&q.discount?'Normal price: '+sym+Number(q.proj_list!=null?q.proj_list:q.list_total||0).toLocaleString('en-US')+'\n'+PROMO.name+' (25% off): -'+sym+Number(q.discount||0).toLocaleString('en-US')+'\n':'')+
     'Total: '+sym+Number(q.amount).toLocaleString('en-US')+(isZW?' USD':' ZAR')+'\n'+
     (q.deposit!=null&&q.project_total!==0?'To start: 60% deposit '+sym+Number(q.deposit).toLocaleString('en-US')+', balance '+sym+Number(q.balance).toLocaleString('en-US')+' on completion\n':'')+
-    (q.recurring_total?'Hosting / email (paid in full, no promo): '+sym+Number(q.recurring_total).toLocaleString('en-US')+'\n':'')+'\n'+
+    (q.recurring_total?'Hosting / email (paid in full, no promo): '+sym+Number(q.recurring_total).toLocaleString('en-US')+'\n':'')+quoteHostingText(q)+'\n'+
     'To accept this quote, please reply or contact us:\n'+
     (isZW?'info@techmanic.co.za | +263 77 172 8515':'info@techmanic.co.za | 067 665 9966');
   var phone=q.phone.replace(/[^\d]/g,'');
