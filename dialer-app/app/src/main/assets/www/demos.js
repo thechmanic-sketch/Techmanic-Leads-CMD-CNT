@@ -40,7 +40,7 @@ function fuQuickDate(q) {
   inp.insertAdjacentHTML('afterend', '<div class="fu-quick" id="o-cb-quick">' +
     [['today', 'Today 16:00'], ['1d', 'Tomorrow'], ['3d', 'In 3 days'], ['1w', 'Next week'], ['2w', 'In 2 weeks'], ['1m', 'Next month'], ['3m', 'In 3 months']]
       .map(([q, t]) => '<button type="button" data-q="' + q + '">' + t + '</button>').join('') + '</div>');
-  $$('#o-cb-quick [data-q]').forEach(b => b.onclick = e => { e.preventDefault(); if (typeof cancelAuto === 'function') cancelAuto(); inp.value = toInput(fuQuickDate(b.dataset.q)); });
+  $$('#o-cb-quick [data-q]').forEach(b => b.onclick = e => { e.preventDefault(); if (typeof cancelAuto === 'function') cancelAuto(); inp.value = toInput(fuQuickDate(b.dataset.q)); inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); });
 })();
 function cbLabel(text) {
   const w = $('#o-cb-wrap');
