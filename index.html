@@ -311,6 +311,19 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
 .svc-promo{border:1px dashed var(--accent);border-radius:8px;padding:6px 8px;margin:2px 0 6px;font-size:12.5px;background:rgba(57,217,138,.06)}
 .svc-promo b{font-family:'JetBrains Mono';font-size:16px;color:var(--accent)}
 .svc-promo b.dep{font-size:13px}
+.gr-tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+.gr-tabs button{padding:8px 14px;border-radius:20px;border:1px solid var(--border);background:var(--card);color:var(--muted);font-weight:600;font-size:13px}
+.gr-tabs button.on{background:var(--accent);border-color:var(--accent2);color:#072716}
+.gr-goal{padding:16px 18px}.gr-goal .bar{height:10px;border-radius:5px;background:var(--card);overflow:hidden;margin:10px 0 6px}.gr-goal .bar>span{display:block;height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent))}
+.gr-funnel{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:16px 18px}
+.gr-step{background:var(--card);border-radius:var(--r2);padding:12px;text-align:center}.gr-step b{display:block;font-family:'JetBrains Mono';font-size:26px}.gr-step span{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.gr-step.demo b{color:#b197fc}.gr-step.win b{color:var(--accent)}
+.gr-table{width:100%;border-collapse:collapse;font-size:13px}.gr-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:9px 18px;border-bottom:1px solid var(--border)}
+.gr-table td{padding:9px 18px;border-bottom:1px solid var(--border)}.gr-table tr:last-child td{border-bottom:none}.gr-table td.n{font-family:'JetBrains Mono';text-align:right}.gr-table th.n{text-align:right}
+.gr-row-click{cursor:pointer}.gr-row-click:hover{background:var(--hover)}
+.gr-two{display:grid;grid-template-columns:1fr 1fr;gap:18px}.gr-two .panel{margin-bottom:0}
+.gr-tip{font-size:12.5px;color:var(--muted);padding:0 18px 14px;line-height:1.5}
+@media(max-width:900px){.gr-two{grid-template-columns:1fr}.gr-funnel{grid-template-columns:repeat(2,1fr)}}
 .fd-box{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px;margin:14px 0 4px;border-radius:var(--r2);background:rgba(177,151,252,.08);border:1px solid rgba(177,151,252,.4);border-left:4px solid #b197fc}
 .fd-box .ld-key{font-size:11px}.fd-box .ld-val{font-size:13.5px}.fd-late{color:var(--hot);font-weight:700}
 .form-sec{grid-column:1/-1;font-family:'Outfit';font-size:13px;font-weight:600;color:#b197fc;margin-top:6px;padding-top:10px;border-top:1px solid var(--border)}
@@ -593,6 +606,7 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
     Leads
   </button>
   <button class="nav-btn" data-view="calendar">📅 Calendar</button>
+  <button class="nav-btn" data-view="growth">📈 Growth</button>
   <button class="nav-btn" data-view="calls">📞 Calls</button>
   <button class="nav-btn admin-only" data-view="team">📊 Team Stats</button>
   <button class="nav-btn" data-view="services">💼 Services</button>
@@ -626,6 +640,19 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
       </div>
       <div class="fu-list" id="fu-list"></div>
     </div>
+  </div>
+
+  <!-- GROWTH -->
+  <div id="view-growth" class="view hidden">
+    <div class="view-header">
+      <div>
+        <div class="view-title">Growth</div>
+        <div class="view-sub">Monthly income from hosting &amp; email, and how demos turn into clients</div>
+      </div>
+    </div>
+    <div class="gr-tabs"><button data-gr="income" class="on">💰 Monthly income</button><button data-gr="demos">🖥 Demo scoreboard</button></div>
+    <div id="gr-income"></div>
+    <div id="gr-demos" class="hidden"></div>
   </div>
 
   <!-- CALENDAR -->
@@ -2125,6 +2152,96 @@ $('#export-csv-btn').onclick=async()=>{
 /* PIPELINE SEARCH */
 let BOARD_T=null;$('#pipeline-search').addEventListener('input',()=>{clearTimeout(BOARD_T);BOARD_T=setTimeout(()=>renderBoard(),350);});
 
+/* GROWTH ------------------------------------------------------------------
+   Monthly income: worked out from saved invoices. Each hosting / email / monthly line counts
+   for the months it pays for (e.g. 6 months hosting = amount / 6 per month, active for 6
+   months from the invoice date). The newest invoice per client and service wins, so a
+   renewal doesn't count twice. Once-off setup fees are left out.
+   Demo scoreboard: leads with a demo date or a demo site link. */
+let GR_TAB='income',GR_PERIOD=LS_get('gr_period','month');
+function LS_get(k,d){try{const v=localStorage.getItem('tm_'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}}
+function LS_set(k,v){try{localStorage.setItem('tm_'+k,JSON.stringify(v));}catch(e){}}
+$$('.gr-tabs [data-gr]').forEach(b=>b.onclick=()=>{GR_TAB=b.dataset.gr;$$('.gr-tabs [data-gr]').forEach(x=>x.classList.toggle('on',x===b));renderGrowth();});
+function renderGrowth(){
+  $('#gr-income').classList.toggle('hidden',GR_TAB!=='income');$('#gr-demos').classList.toggle('hidden',GR_TAB!=='demos');
+  if(GR_TAB==='income')renderIncome();else renderDemoBoard();
+}
+function recurringLine(it){
+  const d=String(it.desc||''),dl=d.toLowerCase();
+  if(!it.recurring||!(+it.amount>0)||/once-off/.test(dl))return null;
+  let months=1,type='Other monthly';
+  if(/domain registration/.test(dl)){months=12;type='Domain';}
+  else if(/hosting|incl\. \.co\.za domain/.test(dl)){type='Hosting';
+    const m=/\((monthly|(\d+) months|annual|2 years)/.exec(dl);
+    months=!m?1:m[1]==='monthly'?1:m[1]==='annual'?12:m[1]==='2 years'?24:+m[2];}
+  else if(/email|mailbox/.test(dl))type='Email';
+  return {type,months,monthly:Math.round(+it.amount/months),name:d.replace(/\s*\(.*$/,'').trim()};
+}
+function addMonths(d,m){const x=new Date(d);x.setMonth(x.getMonth()+m);return x;}
+function incomeData(){
+  const latest={},now=new Date();
+  (INVOICES||[]).filter(i=>!i.draft&&i.date).forEach(inv=>{
+    (inv.items||[]).forEach(it=>{const r=recurringLine(it);if(!r)return;
+      const key=(inv.client||'').trim().toLowerCase()+'|'+r.type+'|'+r.name.toLowerCase();
+      const start=new Date(inv.date+'T00:00:00');if(isNaN(start))return;
+      const row=Object.assign(r,{client:inv.client,phone:inv.phone,number:inv.number,start,end:addMonths(start,r.months),amount:+it.amount});
+      if(!latest[key]||latest[key].start<start)latest[key]=row;});
+  });
+  const all=Object.values(latest);
+  const active=all.filter(r=>r.end>=now),soon=new Date(Date.now()+30*86400000),ago=new Date(Date.now()-60*86400000);
+  return {active,renew:active.filter(r=>r.end<=soon).sort((a,b)=>a.end-b.end),lapsed:all.filter(r=>r.end<now&&r.end>=ago).sort((a,b)=>b.end-a.end)};
+}
+function renderIncome(){
+  const D=incomeData(),mrr=D.active.reduce((a,r)=>a+r.monthly,0);
+  const clients=new Set(D.active.map(r=>(r.client||'').trim().toLowerCase())).size;
+  const goal=LS_get('gr_goal',35000),pct=Math.min(100,Math.round(100*mrr/goal));
+  const byType={};D.active.forEach(r=>byType[r.type]=(byType[r.type]||0)+r.monthly);
+  const thisM=new Date().toISOString().slice(0,7),lastM=new Date(new Date().getFullYear(),new Date().getMonth()-1,15).toISOString().slice(0,7);
+  const inv=m=>(INVOICES||[]).filter(i=>!i.draft&&(i.date||'').slice(0,7)===m).reduce((a,i)=>a+(+i.amount||0),0);
+  const card=(val,label,bar)=>'<div class="metric"><div class="metric-bar '+bar+'"></div><div class="metric-val" style="font-size:24px">'+val+'</div><div class="metric-label">'+label+'</div></div>';
+  const fmtD=d=>d.toLocaleDateString('en-ZA',{day:'numeric',month:'short',year:'numeric'});
+  const rows=(L,empty,cls)=>L.length?'<table class="gr-table"><tr><th>Client</th><th>Service</th><th>'+(cls==='lapsed'?'Ended':'Paid until')+'</th><th class="n">Per month</th></tr>'+L.map(r=>'<tr><td>'+esc(r.client)+(r.phone?'<div class="fu-meta">'+esc(r.phone)+'</div>':'')+'</td><td>'+esc(r.name)+'<div class="fu-meta">'+r.type+' · '+(r.months===1?'monthly':r.months+' months')+' · '+esc(r.number||'')+'</div></td><td'+(cls==='lapsed'?' class="fd-late"':'')+'>'+fmtD(r.end)+'</td><td class="n">'+fmtR(r.monthly)+'</td></tr>').join('')+'</table>':'<div class="empty-state">'+empty+'</div>';
+  $('#gr-income').innerHTML=
+    '<div class="metrics" style="grid-template-columns:repeat(4,1fr)">'+card(fmtR(mrr),'Monthly income (recurring)','green')+card(fmtN(clients),'Paying clients','blue')+card(clients?fmtR(Math.round(mrr/clients)):'R0','Average per client','yellow')+card(fmtR(inv(thisM)),'Invoiced this month (last: '+fmtR(inv(lastM))+')','green')+'</div>'+
+    '<div class="panel gr-goal"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="panel-title">🎯 Goal: '+fmtR(goal)+' every month</div><button class="btn btn-ghost btn-sm" id="gr-goal-btn">Change goal</button></div>'+
+    '<div class="bar"><span style="width:'+pct+'%"></span></div><div class="fu-meta">'+fmtR(mrr)+' of '+fmtR(goal)+' ('+pct+'%) · '+(mrr<goal?'about '+Math.ceil((goal-mrr)/(clients?Math.max(150,mrr/clients):300))+' more clients at your current average':'goal reached 🎉')+'</div>'+
+    '<div class="fu-meta" style="margin-top:8px">'+(Object.keys(byType).length?Object.entries(byType).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+': <b>'+fmtR(v)+'</b>').join(' · '):'No hosting or email on invoices yet.')+'</div></div>'+
+    '<div class="gr-two"><div class="panel"><div class="panel-head"><div class="panel-title">🔁 Renewals in the next 30 days</div><span class="fu-meta">'+D.renew.length+'</span></div>'+rows(D.renew,'No renewals due in the next 30 days.','renew')+'<div class="gr-tip">Send these a renewal invoice a week early, with their monthly results.</div></div>'+
+    '<div class="panel"><div class="panel-head"><div class="panel-title">⚠ Ended, not renewed (last 60 days)</div><span class="fu-meta">'+D.lapsed.length+'</span></div>'+rows(D.lapsed,'Nobody has dropped off. 👍','lapsed')+'<div class="gr-tip">Call them this week: keeping a client costs far less than finding a new one.</div></div></div>'+
+    '<div class="gr-tip" style="padding:14px 0 0">Worked out from saved invoices: hosting and email count for the months they pay for. Once-off setup fees are not monthly income.</div>';
+  $('#gr-goal-btn').onclick=()=>{const v=prompt('Monthly income goal (Rand):',goal);const n=parseInt(String(v||'').replace(/[^\d]/g,''));if(n>0){LS_set('gr_goal',n);renderIncome();}};
+}
+let GR_DEMO_SEQ=0;
+async function renderDemoBoard(){
+  const seq=++GR_DEMO_SEQ,el=$('#gr-demos');
+  if(!el.innerHTML)el.innerHTML='<div class="empty-state">Loading…</div>';
+  const r=await sb.rest('leads?select=id,business_name,industry,location,status,assigned_to,demo_at,demo_for,sample_url,updated_at&or=(demo_at.not.is.null,sample_url.not.is.null)&order=updated_at.desc&limit=5000');
+  if(seq!==GR_DEMO_SEQ)return;
+  if(r.error){el.innerHTML='<div class="empty-state">Could not load demos: '+esc(r.error.message||'')+'</div>';return;}
+  const now=new Date(),P=GR_PERIOD;
+  const since=P==='week'?(()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d;})():P==='month'?new Date(now.getFullYear(),now.getMonth(),1):P==='90'?new Date(Date.now()-90*86400000):new Date(0);
+  const when=l=>new Date(l.demo_at||l.updated_at);
+  const L=(r.data||[]).filter(l=>when(l)>=since);
+  const done=l=>l.status==='Won'||(l.demo_at?new Date(l.demo_at)<=now:!!l.sample_url),won=l=>l.status==='Won';
+  const n=L.length,nd=L.filter(done).length,nw=L.filter(won).length,lost=L.filter(l=>l.status==='Lost').length;
+  const rate=(w,d)=>d?Math.round(100*w/d)+'%':'—';
+  const wk=(()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return(r.data||[]).filter(l=>when(l)>=d).length;})();
+  const wGoal=LS_get('gr_demo_goal',15);
+  const group=f=>{const g={};L.forEach(l=>{const k=f(l)||'—';(g[k]=g[k]||{k,n:0,d:0,w:0}).n++;if(done(l))g[k].d++;if(won(l))g[k].w++;});return Object.values(g).sort((a,b)=>b.w-a.w||b.n-a.n);};
+  const table=(G,head)=>G.length?'<table class="gr-table"><tr><th>'+head+'</th><th class="n">Demos</th><th class="n">Shown</th><th class="n">Won</th><th class="n">Win rate</th></tr>'+G.map(x=>'<tr><td>'+esc(x.k)+'</td><td class="n">'+x.n+'</td><td class="n">'+x.d+'</td><td class="n">'+x.w+'</td><td class="n">'+rate(x.w,x.d)+'</td></tr>').join('')+'</table>':'<div class="empty-state">No demos in this period.</div>';
+  const open=L.filter(l=>!won(l)&&l.status!=='Lost'&&done(l)).slice(0,15);
+  el.innerHTML=
+    '<div class="cal-bar" style="margin-bottom:14px"><select class="filter-select" id="gr-period"><option value="week">This week</option><option value="month">This month</option><option value="90">Last 90 days</option><option value="all">All time</option></select></div>'+
+    '<div class="panel"><div class="gr-funnel"><div class="gr-step demo"><b>'+n+'</b><span>Demos set up</span></div><div class="gr-step demo"><b>'+nd+'</b><span>Demos shown</span></div><div class="gr-step win"><b>'+nw+'</b><span>Won</span></div><div class="gr-step"><b>'+rate(nw,nd)+'</b><span>Win rate</span></div></div>'+
+    '<div class="gr-goal" style="padding-top:0"><div class="fu-meta">This week: <b>'+wk+'</b> of <b>'+wGoal+'</b> demos <button class="link" id="gr-dgoal" style="background:none;border:none;color:var(--accent);font-size:12px">change</button></div><div class="bar"><span style="width:'+Math.min(100,Math.round(100*wk/wGoal))+'%"></span></div><div class="fu-meta">'+(lost?lost+' said no after a demo in this period. ':'')+'A demo is "shown" once its date has passed or the demo link was sent.</div></div></div>'+
+    '<div class="gr-two"><div class="panel"><div class="panel-head"><div class="panel-title">👤 By person</div></div>'+table(group(l=>l.assigned_to||'Unassigned'),'Person')+'</div>'+
+    '<div class="panel"><div class="panel-head"><div class="panel-title">🏷 By niche</div></div>'+table(group(l=>l.industry),'Industry')+'<div class="gr-tip">Put more calls into the niches with the best win rate.</div></div></div>'+
+    '<div class="panel" style="margin-top:18px"><div class="panel-head"><div class="panel-title">📞 Shown, still deciding</div><span class="fu-meta">'+open.length+'</span></div>'+(open.length?'<table class="gr-table">'+open.map(l=>'<tr class="gr-row-click" data-id="'+l.id+'"><td>'+esc(l.business_name)+'<div class="fu-meta">'+esc([l.industry,l.location,l.demo_for?'for '+l.demo_for:''].filter(Boolean).join(' · '))+'</div></td><td>'+esc(l.status)+'</td><td class="n">'+(l.demo_at?esc(fmtWhen(l.demo_at)):'link sent')+'</td></tr>').join('')+'</table>':'<div class="empty-state">Nobody waiting. Book more demos!</div>')+'<div class="gr-tip">Follow these up within 48 hours of the demo, while they still remember it.</div></div>';
+  $('#gr-period').value=P;$('#gr-period').onchange=e=>{GR_PERIOD=e.target.value;LS_set('gr_period',GR_PERIOD);renderDemoBoard();};
+  $('#gr-dgoal').onclick=()=>{const v=prompt('Demos per week goal:',wGoal);const x=parseInt(v);if(x>0){LS_set('gr_demo_goal',x);renderDemoBoard();}};
+  $$('#gr-demos [data-id]').forEach(x=>x.onclick=()=>openDetail(x.dataset.id));
+}
+
 /* CALENDAR: site demos (purple) and follow-up calls (green), overdue in red */
 let CAL_MONTH=(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1);})(),CAL_SEQ=0;
 async function renderCalendar(){
@@ -2167,12 +2284,13 @@ $$('.nav-btn[data-view]').forEach(btn=>{
     /* close any open modals */
     $$('.backdrop').forEach(m=>m.classList.add('hidden'));
     /* hide all views */
-    ['dashboard','calendar','leads','calls','pipeline','team','services','invoices','quotes'].forEach(n=>{const el=$('#view-'+n);if(el)el.classList.add('hidden');});
+    ['dashboard','calendar','growth','leads','calls','pipeline','team','services','invoices','quotes'].forEach(n=>{const el=$('#view-'+n);if(el)el.classList.add('hidden');});
     const target=$('#view-'+v);if(target)target.classList.remove('hidden');
     if(v==='pipeline')renderBoard();
     if(v==='team')renderTeamDashboard();
     if(v==='calls')renderCalls();
     if(v==='calendar')renderCalendar();
+    if(v==='growth')renderGrowth();
     if(v==='services')renderServices();
     if(v==='invoices')renderInvoices();
     if(v==='quotes')renderQuotes();
