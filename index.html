@@ -1709,15 +1709,30 @@ async function ensureFreshNumber(t,doc,nextFn){
   }
 }
 
+/* The demo fields (demo_at, demo_for, best_call_time) need the database update in supabase-setup.sql.
+   Until it has run, leads still save: the demo fields are left out and a note says why. */
+const DEMO_COLS=['demo_at','demo_for','best_call_time'];
+let DEMO_DB=true;
+const isDemoColErr=e=>!!e&&/demo_at|demo_for|best_call_time/.test(e.message||'');
+function withoutDemo(row){const r={};Object.keys(row).forEach(k=>{if(!DEMO_COLS.includes(k))r[k]=row[k];});return r;}
+function demoDbMissing(row){
+  if(DEMO_DB){DEMO_DB=false;}
+  if(DEMO_COLS.some(k=>row[k]!=null&&row[k]!==''))toast('Saved, except the demo details: the database needs its update first (see supabase-setup.sql)','err');
+}
 async function dbInsertLead(row){
-  const {data,error}=await sb.from('leads').insert(row).select().single();
+  if(!DEMO_DB){demoDbMissing(row);row=withoutDemo(row);}
+  let {data,error}=await sb.from('leads').insert(row).select().single();
+  if(isDemoColErr(error)){demoDbMissing(row);({data,error}=await sb.from('leads').insert(withoutDemo(row)).select().single());}
   if(error){toast(error.code==='23505'?'That phone number is already in the CRM':error.message,'err');return null;}
   cacheLeads([data]);
   await sb.from('activities').insert({lead_id:data.id,type:'created',detail:(CURRENT_USER?.email?.split('@')[0]||'system')+': Lead added'});
   await loadLeads({stats:true});return data;
 }
 async function dbUpdateLead(id,patch){
-  const {error}=await sb.from('leads').update(patch).eq('id',id);
+  if(!DEMO_DB){demoDbMissing(patch);patch=withoutDemo(patch);}
+  if(!Object.keys(patch).length)return true;
+  let {error}=await sb.from('leads').update(patch).eq('id',id);
+  if(isDemoColErr(error)){demoDbMissing(patch);patch=withoutDemo(patch);({error}=Object.keys(patch).length?await sb.from('leads').update(patch).eq('id',id):{error:null});}
   if(error){toast(error.code==='23505'?'That phone number is already in the CRM on another lead':error.message,'err');return false;}
   patchLocal(id,patch);
   return true;
@@ -2250,6 +2265,7 @@ async function renderDemoBoard(){
   if(!el.innerHTML)el.innerHTML='<div class="empty-state">Loading…</div>';
   const r=await sb.rest('leads?select=id,business_name,industry,location,status,assigned_to,demo_at,demo_for,sample_url,updated_at&or=(demo_at.not.is.null,sample_url.not.is.null)&order=updated_at.desc&limit=5000');
   if(seq!==GR_DEMO_SEQ)return;
+  if(isDemoColErr(r.error)){DEMO_DB=false;el.innerHTML='<div class="empty-state">The demo scoreboard starts once the database has its update (the demo fields in supabase-setup.sql).</div>';return;}
   if(r.error){el.innerHTML='<div class="empty-state">Could not load demos: '+esc(r.error.message||'')+'</div>';return;}
   const now=new Date(),P=GR_PERIOD;
   const since=P==='week'?(()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d;})():P==='month'?new Date(now.getFullYear(),now.getMonth(),1):P==='90'?new Date(Date.now()-90*86400000):new Date(0);
@@ -2338,7 +2354,8 @@ async function renderCalendar(){
   const from=new Date(Math.min(first,now)).toISOString(),to=new Date(Math.max(last,soon)).toISOString();
   $('#cal-title').textContent=m0.toLocaleDateString('en-ZA',{month:'long',year:'numeric'});
   const cols='id,business_name,location,status,assigned_to,follow_up_date,demo_at,demo_for,best_call_time';
-  const r=await sb.rest('leads?select='+cols+'&status=not.in.(Won,Lost)&or=(and(follow_up_date.gte.'+from+',follow_up_date.lt.'+to+'),and(demo_at.gte.'+from+',demo_at.lt.'+to+'))&limit=2000');
+  let r=await sb.rest('leads?select='+cols+'&status=not.in.(Won,Lost)&or=(and(follow_up_date.gte.'+from+',follow_up_date.lt.'+to+'),and(demo_at.gte.'+from+',demo_at.lt.'+to+'))&limit=2000');
+  if(isDemoColErr(r.error)){DEMO_DB=false;r=await sb.rest('leads?select=id,business_name,location,status,assigned_to,follow_up_date&status=not.in.(Won,Lost)&follow_up_date=gte.'+from+'&follow_up_date=lt.'+to+'&limit=2000');}
   if(seq!==CAL_SEQ)return;
   if(r.error){$('#cal-grid').innerHTML='<div class="empty-state" style="grid-column:1/-1;background:var(--panel)">Could not load the calendar: '+esc(r.error.message||'')+'</div>';return;}
   const show=$('#cal-show').value,ev=[];

@@ -209,15 +209,15 @@ async function loadUpcoming() {
     const from = new Date(Date.now() - 12 * 3600000).toISOString(), to = new Date(Date.now() + 14 * 86400000).toISOString();
     const cols = 'id,business_name,location,status,phone,whatsapp,sample_url,follow_up_date,demo_at,demo_for,best_call_time';
     const q = 'leads?select=' + cols + '&status=not.in.(Won,Lost)&or=(and(demo_at.gte.' + from + ',demo_at.lte.' + to + '),and(follow_up_date.gte.' + from + ',follow_up_date.lte.' + to + '))&order=follow_up_date.asc&limit=1000';
-    const r = await api('GET', q);
+    let r = await api('GET', q);
+    // before the database has the demo fields: call-backs only
+    if (r.error && columnError(r.error)) r = await api('GET', 'leads?select=id,business_name,location,status,phone,whatsapp,sample_url,follow_up_date&status=not.in.(Won,Lost)&follow_up_date=gte.' + from + '&follow_up_date=lte.' + to + '&order=follow_up_date.asc&limit=1000');
     if (!r.error && Array.isArray(r.data)) {
       // a save still waiting for signal wins over what the server has
       const waiting = {};
       outbox.filter(op => op.table === 'leads' && op.method === 'PATCH').forEach(op => { waiting[op.id] = Object.assign(waiting[op.id] || {}, op.row); });
       UPCOMING = r.data.map(l => Object.assign(l, waiting[l.id] || {}));
       LS.set('dl_upcoming', UPCOMING);
-    } else if (r.error && columnError(r.error)) {
-      UPCOMING = []; // the database doesn't have the demo columns yet
     }
   } catch (e) { /* offline: keep the saved list */ }
   finally { upBusy = false; }
