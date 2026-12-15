@@ -24,6 +24,31 @@ function isCallback(l) {
 }
 
 /* ---------- outcome screen: demo & call time ---------- */
+/* ---------- follow-up quick picks ("call me next month") ---------- */
+function fuQuickDate(q) {
+  const d = new Date();
+  if (q === 'today') { d.setHours(16, 0, 0, 0); return d; }
+  const days = { '1d': 1, '3d': 3, '1w': 7, '2w': 14 }[q];
+  if (days) d.setDate(d.getDate() + days); else d.setMonth(d.getMonth() + (q === '1m' ? 1 : 3));
+  d.setHours(10, 0, 0, 0);
+  if (q !== '1d') while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  return d;
+}
+(function fuQuickRow() {
+  const inp = $('#o-cb');
+  if (!inp) return;
+  inp.insertAdjacentHTML('afterend', '<div class="fu-quick" id="o-cb-quick">' +
+    [['today', 'Today 16:00'], ['1d', 'Tomorrow'], ['3d', 'In 3 days'], ['1w', 'Next week'], ['2w', 'In 2 weeks'], ['1m', 'Next month'], ['3m', 'In 3 months']]
+      .map(([q, t]) => '<button type="button" data-q="' + q + '">' + t + '</button>').join('') + '</div>');
+  $$('#o-cb-quick [data-q]').forEach(b => b.onclick = e => { e.preventDefault(); if (typeof cancelAuto === 'function') cancelAuto(); inp.value = toInput(fuQuickDate(b.dataset.q)); });
+})();
+function cbLabel(text) {
+  const w = $('#o-cb-wrap');
+  if (!w) return;
+  const t = [...w.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+  if (t) t.textContent = text;
+}
+
 (function demoPanel() {
   const anchor = $('#o-cb-wrap');
   if (!anchor) return;
@@ -40,6 +65,7 @@ function isCallback(l) {
 const _demoShowOutcome = showOutcome;
 showOutcome = function () {
   const l = call && call.lead;
+  if ($('#o-cb')) $('#o-cb').value = '';
   if (l && $('#o-demo')) {
     $('#o-demo').value = toInput(l.demo_at);
     $('#o-demofor').value = l.demo_for || '';
@@ -51,8 +77,16 @@ showOutcome = function () {
 
 const _demoPick = pickOutcome;
 pickOutcome = function (o) {
+  const before = $('#o-cb').value;
   _demoPick.apply(this, arguments);
   if (o === 'Interested' && $('#o-demo-wrap')) $('#o-demo-wrap').open = true;
+  // Interested: an optional follow-up date too (left empty unless you pick one)
+  if (o === 'Interested') {
+    $('#o-cb-wrap').classList.remove('hidden');
+    cbLabel('Follow up on (optional)');
+    const l = call && call.lead;
+    $('#o-cb').value = before || (l && l.follow_up_date && new Date(l.follow_up_date) > Date.now() ? toInput(l.follow_up_date) : '');
+  } else cbLabel('Call back on');
 };
 
 const _demoSave = saveOutcome;
@@ -64,8 +98,14 @@ saveOutcome = function () {
     const same = (a, b) => (a || null) === (b || null) || (a && b && new Date(a).getTime() === new Date(b).getTime());
     if (!same(v.demo_at, l.demo_at) || !same(v.demo_for, l.demo_for) || !same(v.best_call_time, l.best_call_time)) patch = v;
   }
+  const fuAt = o === 'Interested' ? fromInput($('#o-cb').value) : null;
   const r = _demoSave.apply(this, arguments);
   if (!l || !o) return r;
+  if (fuAt) {
+    queueOp({ table: 'leads', method: 'PATCH', id: l.id, row: { follow_up_date: fuAt } });
+    l.follow_up_date = fuAt;
+    if (!cbIds.includes(l.id)) { cbIds = cbIds.concat(l.id).slice(-300); LS.set('dl_cb_ids', cbIds); }
+  }
   if (o === 'Call back' && !cbIds.includes(l.id)) { cbIds = cbIds.concat(l.id).slice(-300); LS.set('dl_cb_ids', cbIds); }
   if (o === 'Not interested' || o === 'Wrong number' || o === 'Do not call') patch = Object.assign(patch || {}, { demo_at: null });
   if (patch) {

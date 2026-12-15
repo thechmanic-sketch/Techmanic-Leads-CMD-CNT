@@ -311,6 +311,12 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
 .svc-promo{border:1px dashed var(--accent);border-radius:8px;padding:6px 8px;margin:2px 0 6px;font-size:12.5px;background:rgba(57,217,138,.06)}
 .svc-promo b{font-family:'JetBrains Mono';font-size:16px;color:var(--accent)}
 .svc-promo b.dep{font-size:13px}
+.fu-quick{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.fu-quick button{padding:6px 11px;border-radius:16px;border:1px solid var(--border2);background:var(--card);color:var(--text);font-size:12.5px;font-weight:600}
+.fu-quick button:hover{border-color:var(--accent);color:var(--accent)}
+.k-fu{display:inline-block;margin-top:6px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px;background:rgba(57,217,138,.12);color:var(--accent);cursor:pointer}
+.k-fu.late{background:rgba(255,94,108,.15);color:var(--hot)}.k-fu.none{background:transparent;color:var(--muted2);border:1px dashed var(--border2)}
+.tbl-fu{font-size:11.5px;color:var(--accent);margin-top:3px}.tbl-fu.late{color:var(--hot)}
 .gr-tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
 .gr-tabs button{padding:8px 14px;border-radius:20px;border:1px solid var(--border);background:var(--card);color:var(--muted);font-weight:600;font-size:13px}
 .gr-tabs button.on{background:var(--accent);border-color:var(--accent2);color:#072716}
@@ -899,6 +905,29 @@ tr.fb-row td{background:rgba(24,119,242,.10)}tr.fb-row td:first-child{box-shadow
     <div class="modal-foot">
       <button class="btn btn-ghost" data-modal="m-edit">Cancel</button>
       <button class="btn btn-primary" id="save-lead-btn">Save Lead</button>
+    </div>
+  </div>
+</div>
+
+<!-- Follow-up -->
+<div class="backdrop hidden" id="m-fu">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">📅 Follow-up: <span id="fu-name"></span></div>
+      <button class="close-btn" data-modal="m-fu">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field"><label>Call them on (date &amp; time)</label><input type="datetime-local" id="fu-at" style="width:100%"/></div>
+      <div class="fu-quick" id="fu-quick">
+        <button type="button" data-q="today">Today 16:00</button><button type="button" data-q="1d">Tomorrow 10:00</button><button type="button" data-q="3d">In 3 days</button>
+        <button type="button" data-q="1w">Next week</button><button type="button" data-q="2w">In 2 weeks</button><button type="button" data-q="1m">Next month</button><button type="button" data-q="3m">In 3 months</button>
+      </div>
+      <div class="field" style="margin-top:12px"><label>Best time to call them (optional)</label><input id="fu-calltime" placeholder="e.g. Mornings, or after 14:00" style="width:100%"/></div>
+      <div class="field" style="margin-top:12px"><label>Note (optional, goes in the timeline)</label><input id="fu-note" placeholder="e.g. Said call back next month after payday" style="width:100%"/></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="fu-clear">Clear follow-up</button>
+      <button class="btn btn-primary" id="fu-save">Save</button>
     </div>
   </div>
 </div>
@@ -1814,16 +1843,17 @@ function renderTable(){
     '<td style="font-family:monospace;font-size:12.5px">'+esc(l.phone||l.whatsapp||'—')+'</td>'+
     '<td><span class="ws-badge '+wsClass(l.website_status)+'">'+esc(l.website_status)+'</span>'+siteBadge(l)+(l.website?'<br><a href="'+esc(l.website)+'" target="_blank" rel="noopener" style="font-size:11px;color:var(--accent);text-decoration:none">↗ visit</a>':'')+'</td>'+
     '<td><span class="pill '+scoreClass(l.lead_score)+'">'+esc(l.lead_score)+'</span></td>'+
-    '<td><select class="status-sel" data-id="'+l.id+'">'+STATUSES.map(s=>'<option'+(s===l.status?' selected':'')+'>'+s+'</option>').join('')+'</select></td>'+
+    '<td><select class="status-sel" data-id="'+l.id+'">'+STATUSES.map(s=>'<option'+(s===l.status?' selected':'')+'>'+s+'</option>').join('')+'</select>'+(l.follow_up_date&&!['Won','Lost'].includes(l.status)?'<div class="tbl-fu'+(new Date(l.follow_up_date)<Date.now()?' late':'')+'">📅 '+esc(fmtWhen(l.follow_up_date))+'</div>':'')+'</td>'+
     '<td><div class="actions" style="justify-content:flex-end">'+
       '<button class="icon-btn" data-act="view" data-id="'+l.id+'" title="View">👁</button>'+
       '<button class="icon-btn" data-act="edit" data-id="'+l.id+'" title="Edit">✎</button>'+
       '<button class="icon-btn replied-btn" data-act="reply" data-id="'+l.id+'" title="Mark replied">↩</button>'+
       '<button class="icon-btn" data-act="call" data-id="'+l.id+'" title="Log call">📞</button>'+
+      '<button class="icon-btn" data-act="fu" data-id="'+l.id+'" title="Set follow-up date">📅</button>'+
       '<button class="icon-btn wa-btn" data-act="wa" data-id="'+l.id+'" title="WhatsApp">✆</button>'+
       '<button class="icon-btn del-btn" data-act="del" data-id="'+l.id+'" title="Delete">🗑</button>'+
     '</div></td></tr>').join('');
-  $$('#leads-tbody [data-act]').forEach(b=>{b.onclick=()=>{const id=b.dataset.id;const l=leadById(id);if(b.dataset.act==='view')openDetail(id);if(b.dataset.act==='edit')openEdit(id);if(b.dataset.act==='reply')markReplied(id);if(b.dataset.act==='call'){openDialer(l?.phone||l?.whatsapp||'');openCallLog(id);}if(b.dataset.act==='wa')openWA(id);if(b.dataset.act==='del'){if(confirm('Delete this lead?'))dbDeleteLead(id);}};});
+  $$('#leads-tbody [data-act]').forEach(b=>{b.onclick=()=>{const id=b.dataset.id;const l=leadById(id);if(b.dataset.act==='view')openDetail(id);if(b.dataset.act==='edit')openEdit(id);if(b.dataset.act==='reply')markReplied(id);if(b.dataset.act==='call'){openDialer(l?.phone||l?.whatsapp||'');openCallLog(id);}if(b.dataset.act==='wa')openWA(id);if(b.dataset.act==='fu')openFollowup(id);if(b.dataset.act==='del'){if(confirm('Delete this lead?'))dbDeleteLead(id);}};});
   $$('#leads-tbody .status-sel').forEach(s=>s.onchange=()=>changeStatus(s.dataset.id,s.value));
   $$('#leads-tbody .row-cb').forEach(cb=>{cb.onchange=function(){if(this.checked)selectedIds.add(this.dataset.id);else selectedIds.delete(this.dataset.id);updateBulkBar();};});
 }
@@ -1847,11 +1877,11 @@ async function renderBoard(quiet){
     const items=cols[i].data||[];
     const n=cnt[st]!=null?cnt[st]:items.length;
     return '<div class="col" data-status="'+st+'"><div class="col-head"><span class="col-label">'+st+'</span><span class="col-count">'+fmtN(n)+'</span></div>'+
-      items.map(l=>'<div class="k-card" draggable="true" data-id="'+l.id+'"><div class="k-name">'+esc(l.business_name)+'</div><div class="k-meta"><span class="pill '+scoreClass(l.lead_score)+'" style="font-size:10.5px;padding:2px 7px">'+esc(l.lead_score||'')+'</span><span style="font-size:11.5px;color:var(--muted)">'+esc(l.location||'')+'</span></div></div>').join('')+
+      items.map(l=>'<div class="k-card" draggable="true" data-id="'+l.id+'"><div class="k-name">'+esc(l.business_name)+'</div><div class="k-meta"><span class="pill '+scoreClass(l.lead_score)+'" style="font-size:10.5px;padding:2px 7px">'+esc(l.lead_score||'')+'</span><span style="font-size:11.5px;color:var(--muted)">'+esc(l.location||'')+'</span></div>'+fuChip(l)+'</div>').join('')+
       (n>items.length?'<div class="col-more">+ '+fmtN(n-items.length)+' more · search to narrow down</div>':'')+'</div>';
   }).join('');
   let dragId=null;
-  $$('.k-card',board).forEach(c=>{c.addEventListener('dragstart',()=>{dragId=c.dataset.id;c.classList.add('dragging');});c.addEventListener('dragend',()=>c.classList.remove('dragging'));c.addEventListener('click',()=>openDetail(c.dataset.id));});
+  $$('.k-card',board).forEach(c=>{c.addEventListener('dragstart',()=>{dragId=c.dataset.id;c.classList.add('dragging');});c.addEventListener('dragend',()=>c.classList.remove('dragging'));c.addEventListener('click',e=>{if(e.target.closest('.k-fu')){e.stopPropagation();openFollowup(c.dataset.id);return;}openDetail(c.dataset.id);});});
   $$('.col',board).forEach(col=>{col.addEventListener('dragover',e=>{e.preventDefault();col.classList.add('dragover');});col.addEventListener('dragleave',()=>col.classList.remove('dragover'));col.addEventListener('drop',async e=>{e.preventDefault();col.classList.remove('dragover');if(dragId){const id=dragId;dragId=null;await changeStatus(id,col.dataset.status);renderBoard();}});});
 }
 
@@ -1991,7 +2021,8 @@ async function openDetail(id){
     '<div class="ld-field"><div class="ld-key">📞 Follow-up call</div><div class="ld-val'+(late(l.follow_up_date)?' fd-late':'')+'">'+(l.follow_up_date?esc(fmtWhen(l.follow_up_date)):'Not set')+'</div></div>'+
     '<div class="ld-field"><div class="ld-key">🕑 Best time to call</div><div class="ld-val">'+esc(l.best_call_time||'—')+'</div></div>'+
     '<div class="ld-field"><div class="ld-key">🖥 Site demo due</div><div class="ld-val'+(late(l.demo_at)?' fd-late':'')+'">'+(l.demo_at?esc(fmtWhen(l.demo_at)):'Not set')+'</div></div>'+
-    '<div class="ld-field"><div class="ld-key">👤 Demoing for</div><div class="ld-val">'+esc(l.demo_for||'—')+'</div></div></div>';}
+    '<div class="ld-field"><div class="ld-key">👤 Demoing for</div><div class="ld-val">'+esc(l.demo_for||'—')+'</div></div>'+
+    '<div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" id="detail-fu">📅 Set follow-up</button><button class="btn btn-ghost btn-sm" id="detail-demo">🖥 Set demo</button></div></div>';}
   bodyHtml+=pitchHtml(l);
   bodyHtml+=siteReviewHtml(l);
   bodyHtml+='<div class="section-title">Notes</div><textarea id="detail-notes" style="width:100%;min-height:80px;background:var(--card);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:var(--r2);font-size:13.5px;outline:none;resize:vertical">'+esc(l.notes||'')+'</textarea><button class="btn btn-ghost btn-sm" id="save-notes-btn" style="margin-top:8px">Save notes</button>';
@@ -2002,6 +2033,8 @@ async function openDetail(id){
   bodyHtml+='<div class="section-title">Activity timeline</div><div class="timeline">'+(acts.length?acts.map(a=>'<div class="tl-item"><div class="tl-dot"></div><div><div class="tl-text">'+esc((a.detail||a.type||'').replace(/\s*\[rec:[^\]]+\]/,''))+'</div><div class="tl-time">'+new Date(a.created_at).toLocaleString('en-ZA')+'</div></div></div>').join(''):'<div style="font-size:13px;color:var(--muted)">No activity yet.</div>')+'</div>';
   $('#detail-body').innerHTML=bodyHtml;
   $$('#detail-body [data-rec]').forEach(b=>b.onclick=()=>playRecording(b.dataset.rec,b));
+  $('#detail-fu').onclick=()=>{hideModal('m-detail');openFollowup(id,()=>openDetail(id));};
+  $('#detail-demo').onclick=()=>{hideModal('m-detail');openEdit(id);setTimeout(()=>{const d=$('#e-demo');if(d){d.scrollIntoView({block:'center'});d.focus();}},150);};
   $('#detail-status-sel').onchange=async e=>{await changeStatus(id,e.target.value);openDetail(id);};
   $('#save-notes-btn').onclick=async()=>{const ok=await dbUpdateLead(id,{notes:$('#detail-notes').value});if(ok){logActivity(id,'Notes updated');toast('Notes saved');}};
   $('#detail-edit').onclick=()=>{hideModal('m-detail');openEdit(id);};
@@ -2241,6 +2274,60 @@ async function renderDemoBoard(){
   $('#gr-dgoal').onclick=()=>{const v=prompt('Demos per week goal:',wGoal);const x=parseInt(v);if(x>0){LS_set('gr_demo_goal',x);renderDemoBoard();}};
   $$('#gr-demos [data-id]').forEach(x=>x.onclick=()=>openDetail(x.dataset.id));
 }
+
+/* FOLLOW-UP: set the date & time to call a lead again ("call me next month").
+   Same field as the phone app (follow_up_date), so both stay in step. */
+function fuChip(l){
+  if(['Won','Lost'].includes(l.status))return '';
+  if(!l.follow_up_date)return '<div><span class="k-fu none" title="Set a follow-up date">📅 set follow-up</span></div>';
+  const late=new Date(l.follow_up_date)<Date.now();
+  return '<div><span class="k-fu'+(late?' late':'')+'" title="Change follow-up">📅 '+esc(fmtWhen(l.follow_up_date))+'</span></div>';
+}
+let FU_ID=null,FU_AFTER=null;
+function fuQuick(q){
+  const d=new Date();
+  if(q==='today'){d.setHours(16,0,0,0);}
+  else{const days={'1d':1,'3d':3,'1w':7,'2w':14}[q];
+    if(days)d.setDate(d.getDate()+days);else d.setMonth(d.getMonth()+(q==='1m'?1:3));
+    d.setHours(10,0,0,0);
+    if(q!=='1d'){while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()+1);}}
+  return d;
+}
+async function openFollowup(id,after){
+  const l=leadById(id)||(await fetchLead(id));if(!l)return;
+  FU_ID=id;FU_AFTER=after||null;
+  $('#fu-name').textContent=l.business_name;
+  $('#fu-at').value=toLocalInput(l.follow_up_date);
+  $('#fu-calltime').value=l.best_call_time||'';
+  $('#fu-note').value='';
+  showModal('m-fu');
+}
+$$('#fu-quick [data-q]').forEach(b=>b.onclick=()=>{$('#fu-at').value=toLocalInput(fuQuick(b.dataset.q));});
+async function saveFollowup(clear){
+  const id=FU_ID;if(!id)return;const l=leadById(id)||{};
+  const at=clear?null:fromLocalInput($('#fu-at').value);
+  if(!clear&&!at){toast('Pick a date and time, or use a quick button','err');return;}
+  const base={follow_up_date:at};
+  if(at&&l.status==='New')base.status='Contacted';
+  const ct=$('#fu-calltime').value.trim()||null;
+  const withTime=(!clear&&ct!==(l.best_call_time||null))?Object.assign({},base,{best_call_time:ct}):null;
+  let patch=withTime||base;
+  let {error}=await sb.from('leads').update(patch).eq('id',id);
+  /* before the demo fields exist in the database, save the date without "best time" */
+  if(error&&withTime&&/best_call_time|column|schema/i.test(error.message||'')){patch=base;({error}=await sb.from('leads').update(patch).eq('id',id));}
+  if(error){toast(error.message,'err');return;}
+  patchLocal(id,patch);
+  const note=$('#fu-note').value.trim();
+  logActivity(id,clear?'Follow-up cleared':'📅 Follow-up set for '+fmtWhen(at)+(note?': '+note:''));
+  if(note&&!clear){const notes=((l.notes||'')+'\n['+new Date().toLocaleString('en-ZA',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'] Follow-up '+fmtWhen(at)+': '+note).trim();await sb.from('leads').update({notes}).eq('id',id);patchLocal(id,{notes});}
+  hideModal('m-fu');toast(clear?'Follow-up cleared':'Follow-up set: '+fmtWhen(at));
+  loadLeads({stats:true});
+  if(!$('#view-pipeline').classList.contains('hidden'))renderBoard();
+  if(!$('#view-calendar').classList.contains('hidden'))renderCalendar();
+  if(FU_AFTER){const f=FU_AFTER;FU_AFTER=null;f();}
+}
+$('#fu-save').onclick=()=>saveFollowup(false);
+$('#fu-clear').onclick=()=>saveFollowup(true);
 
 /* CALENDAR: site demos (purple) and follow-up calls (green), overdue in red */
 let CAL_MONTH=(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1);})(),CAL_SEQ=0;
